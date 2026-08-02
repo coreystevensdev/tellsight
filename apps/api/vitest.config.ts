@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
@@ -6,6 +6,10 @@ export default defineConfig({
     environment: 'node',
     fileParallelism: false,
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    // rls.integration.test.ts hits a real Postgres role and runs under its
+    // own project (vitest.integration.config.ts) with a CI job that provides
+    // the service container; the default run has no DB to connect to.
+    exclude: [...configDefaults.exclude, 'src/**/*.integration.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
