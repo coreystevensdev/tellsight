@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { TellsightLogo } from '@/components/common/TellsightLogo';
 import LoginButton from './LoginButton';
+import PasswordLoginForm from './PasswordLoginForm';
 
 export const metadata: Metadata = {
   title: 'Sign In, Tellsight',
@@ -44,6 +45,14 @@ export default async function LoginPage({
         </div>
 
         <LoginButton redirectPath={redirectPath} />
+
+        <div className="flex items-center gap-3" aria-hidden="true">
+          <div className="h-px flex-1 bg-border" />
+          <span className="text-xs text-muted-foreground">or</span>
+          <div className="h-px flex-1 bg-border" />
+        </div>
+
+        <PasswordLoginForm redirectPath={redirectPath} />
 
         <p className="text-center text-xs text-muted-foreground">
           By signing in, you agree to our terms of service.
