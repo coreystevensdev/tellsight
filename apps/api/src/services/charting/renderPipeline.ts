@@ -1,9 +1,10 @@
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createElement, act } from 'react';
+import { createElement } from 'react';
 import type { ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { JSDOM } from 'jsdom';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
@@ -20,9 +21,12 @@ import type { MarginChartPoint } from './charts/MarginEmailChart.js';
 // at module load and throws. A thread whose only job is turning numbers into a
 // PNG should not need a valid DATABASE_URL to boot. Reporting is the parent's.
 
-// react-dom/client reads document/window/navigator off globalThis, so React
-// won't complain about act() being used outside a configured test runner.
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// flushSync here, never act. act is a development-only export: the binding is
+// present in a production React build and its value is undefined, so the call
+// threw TypeError and every chart since this shipped degraded to render_failed.
+// Tests never saw it, because a test runner is by definition in the mode where
+// act exists. flushSync is exported from react-dom in both builds and forces
+// the same synchronous commit this needs.
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -116,7 +120,7 @@ async function renderSvgString(element: ReactElement): Promise<string> {
   try {
     const container = dom.window.document.getElementById('root')!;
     const root = createRoot(container);
-    await act(async () => {
+    flushSync(() => {
       root.render(element);
     });
 
@@ -140,12 +144,19 @@ async function renderSvgString(element: ReactElement): Promise<string> {
       html = html.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
     }
 
-    // Wrapped in its own act() so React flushes unmount-triggered cleanup
-    // work before the shim comes down; unwrapped, a scheduler callback can
-    // still be pending when `window` gets deleted below and throw.
-    await act(async () => {
+    // Its own flush so React commits unmount cleanup before the shim comes
+    // down; unflushed, a scheduler callback can still be pending when `window`
+    // gets deleted below and throw.
+    flushSync(() => {
       root.unmount();
     });
+
+    // flushSync commits, it does not drain. React's scheduler posts remaining
+    // work through setImmediate, which act used to await and this has to wait
+    // for by hand: without the yield that callback runs after the finally below
+    // has deleted the globals and dies on `window is not defined`, which is a
+    // worker-level error rather than a null the caller can degrade from.
+    await new Promise((settle) => setImmediate(settle));
     return html;
   } finally {
     delete g.window;
