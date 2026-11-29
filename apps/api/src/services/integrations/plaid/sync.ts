@@ -137,7 +137,7 @@ export async function writeChanges(
     // Connector syncs reuse one dataset and rewrite its rows, so created_at
     // freezes at first connect and cannot answer "is this data fresh" (DW-281).
     if (deduped.length > 0 || removed > 0) {
-      await datasetsQueries.touchDataRefreshed(orgId, datasetId, tx);
+      await datasetsQueries.touchDataRefreshedIfRowsArrived(orgId, datasetId, tx);
     }
 
     // Last, and inside the transaction: the cursor asserts that everything
