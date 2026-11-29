@@ -225,15 +225,40 @@ export async function getDatasetListWithCounts(
  * Deliberately separate from updateDatasetName: renaming a dataset is not new
  * data, and a generic touch-on-any-write would report a rename as a refresh.
  */
-export async function touchDataRefreshed(
+export async function touchDataRefreshedIfRowsArrived(
   orgId: number,
   datasetId: number,
   client: typeof db | DbTransaction = db,
-): Promise<void> {
-  await client
+): Promise<boolean> {
+  const [moved] = await client
     .update(datasets)
     .set({ dataRefreshedAt: new Date() })
-    .where(and(eq(datasets.orgId, orgId), eq(datasets.id, datasetId)));
+    .where(
+      and(
+        eq(datasets.orgId, orgId),
+        eq(datasets.id, datasetId),
+        // A sync that fetched the same rows again did not refresh anything, and
+        // this column's own comment above says it means "when the rows last
+        // changed". It did not, until this clause: org 2's QuickBooks dataset
+        // synced daily for 38 days, ingested its last row on 2026-10-22, and
+        // still read as refreshed today, so the 30-day staleness gate could
+        // never fire and every digest it sent narrated June.
+        //
+        // created_at is reliable here because the upserts do not touch it on
+        // conflict, which is exactly why that dataset's newest ingest stayed
+        // frozen while rows were rewritten nightly.
+        //
+        // A sync whose only change is a reconciliation delete does not count,
+        // and that is the intended reading: nothing new arrived.
+        sql`EXISTS (
+          SELECT 1 FROM ${dataRows}
+          WHERE ${dataRows.datasetId} = ${datasets.id}
+            AND ${dataRows.createdAt} > ${datasets.dataRefreshedAt}
+        )`,
+      ),
+    )
+    .returning({ id: datasets.id });
+  return moved !== undefined;
 }
 
 export async function updateDatasetName(
