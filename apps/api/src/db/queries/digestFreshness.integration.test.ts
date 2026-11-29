@@ -171,7 +171,7 @@ describe('the paused count and the nudge sweep agree with eligibility', () => {
 // 30 days after sign-up: active pro, zero real datasets, all four gates passing.
 //
 // Only an org with no real dataset is affected. Nothing backdates
-// data_refreshed_at (touchDataRefreshed is its only writer and the five
+// data_refreshed_at (touchDataRefreshedIfRowsArrived is its only writer and the five
 // connector syncs its only callers, and db/seed.ts skips an org that already has
 // seed rows), so a seed timestamp can never be the newest once a real dataset
 // exists. All five production seed datasets have data_refreshed_at equal to

@@ -150,11 +150,10 @@ export async function runSync(connectionId: number, trigger: SyncTrigger): Promi
       await claimDashboardForFirstRealSource(orgId, dataset.id);
     }
 
-    // The rows just changed, so the dataset is fresher than its created_at says.
-
-    // Everything that gates on "when did this org last receive data" reads this.
-
-    await datasetsQueries.touchDataRefreshed(orgId, dataset.id, dbAdmin);
+    // Only when rows actually arrived. A connector that refetched the same
+    // transactions refreshed nothing, and everything gating on "when did this
+    // org last receive data" reads the column this writes.
+    await datasetsQueries.touchDataRefreshedIfRowsArrived(orgId, dataset.id, dbAdmin);
 
     await aiSummariesQueries.markStale(orgId, dbAdmin);
 
