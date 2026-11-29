@@ -6,6 +6,7 @@ import { getChartKindForPool, type ChartKind } from '../../services/charting/cha
 import { renderChart } from '../../services/charting/renderChart.js';
 import type { ChartRenderInput } from '../../services/charting/renderChart.js';
 import { StatType, type ScoredInsight } from '../../services/curation/types.js';
+import { isBelowFloor } from '../../services/curation/sampleSizeFloors.js';
 
 // Everything the chart needs lives behind this one module, the same shape
 // loadDigestAgentFindings uses for the agent bullets. perOrg gains one import
@@ -89,16 +90,27 @@ export async function renderDigestChart({
   scoredPool,
   correlationId,
 }: RenderDigestChartInput): Promise<ChartKind | null> {
-  const kind = getChartKindForPool(scoredPool);
+  // Every prompt path drops a stat below its sample floor: assembly.ts before
+  // the LLM sees it, prepareDigestContext.ts before the digest does,
+  // interpretationTools.ts before a tool answers on it. This one read the raw
+  // pool, so a week could narrate text that deliberately omits margin beside an
+  // attached chart of exactly that margin, and the picture is the half a reader
+  // believes. Filtered once rather than inside the selector, so the selector
+  // and bestOfKind below cannot disagree about which pool they are reading.
+  const pool = scoredPool.filter((entry) => !isBelowFloor(entry.stat));
+
+  const kind = getChartKindForPool(pool);
   if (!kind) {
     // The only outcome that used to leave no trace at all, which made "no
     // chartable stat this week" and "the render broke" indistinguishable after
-    // the fact.
-    trackEventOrg(orgId, ANALYTICS_EVENTS.DIGEST_CHART_DEGRADED, { reason: 'no_chartable_stat' });
+    // the fact. Worth telling apart from the floor case too: one is a quiet
+    // week, the other is a week whose evidence was too thin to draw.
+    const reason = getChartKindForPool(scoredPool) ? 'below_sample_floor' : 'no_chartable_stat';
+    trackEventOrg(orgId, ANALYTICS_EVENTS.DIGEST_CHART_DEGRADED, { reason });
     return null;
   }
 
-  const input = buildChartInput(scoredPool, kind);
+  const input = buildChartInput(pool, kind);
   if (!input) {
     // The selector found the kind, so the stat is in the pool. Reaching here
     // means the two disagree, which is a bug rather than a quiet week.
