@@ -8,7 +8,7 @@ const syncJobUpdate = vi.fn();
 const getDatasetsByOrg = vi.fn();
 const createDataset = vi.fn();
 const updateDatasetName = vi.fn();
-const touchDataRefreshed = vi.fn().mockResolvedValue(undefined);
+const touchDataRefreshedIfRowsArrived = vi.fn().mockResolvedValue(undefined);
 const setActiveDataset = vi.fn();
 const findOrgById = vi.fn();
 // The claim rule moved behind a shared helper. Its decision logic is tested
@@ -50,7 +50,7 @@ vi.mock('../../../db/queries/index.js', () => ({
     getDatasetsByOrg: (...a: unknown[]) => getDatasetsByOrg(...a),
     createDataset: (...a: unknown[]) => createDataset(...a),
     updateDatasetName: (...a: unknown[]) => updateDatasetName(...a),
-    touchDataRefreshed: (...a: unknown[]) => touchDataRefreshed(...a),
+    touchDataRefreshedIfRowsArrived: (...a: unknown[]) => touchDataRefreshedIfRowsArrived(...a),
   },
   orgsQueries: {
     setActiveDataset: (...a: unknown[]) => setActiveDataset(...a),
@@ -194,7 +194,7 @@ describe('runSync', () => {
   // Deleting the call broke no test until this one existed.
   it('marks the dataset as refreshed so the freshness gates can see the sync', async () => {
     await runSync(7, 'initial');
-    expect(touchDataRefreshed).toHaveBeenCalled();
+    expect(touchDataRefreshedIfRowsArrived).toHaveBeenCalled();
   });
 
   it('stales the cached summary so it is recomputed against new rows', async () => {

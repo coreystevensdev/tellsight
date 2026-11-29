@@ -138,7 +138,7 @@ export async function runSync(connectionId: number, trigger: SyncTrigger): Promi
       await claimDashboardForFirstRealSource(orgId, dataset.id);
     }
 
-    await datasetsQueries.touchDataRefreshed(orgId, dataset.id, dbAdmin);
+    await datasetsQueries.touchDataRefreshedIfRowsArrived(orgId, dataset.id, dbAdmin);
     await aiSummariesQueries.markStale(orgId, dbAdmin);
 
     await syncJobsQueries.update(
