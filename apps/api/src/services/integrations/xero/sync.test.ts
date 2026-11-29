@@ -31,7 +31,7 @@ vi.mock('../../../db/queries/index.js', () => ({
     getDatasetsByOrg: mockGetDatasetsByOrg,
     createDataset: mockCreateDataset,
     updateDatasetName: mockUpdateDatasetName,
-    touchDataRefreshed: mockTouchDataRefreshed,
+    touchDataRefreshedIfRowsArrived: mockTouchDataRefreshed,
   },
   aiSummariesQueries: { markStale: mockMarkStale },
   orgsQueries: { setActiveDataset: mockClaimDashboard },
