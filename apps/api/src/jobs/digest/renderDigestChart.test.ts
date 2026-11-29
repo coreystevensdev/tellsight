@@ -214,6 +214,39 @@ describe('renderDigestChart records the outcome', () => {
     expect(metadata).toEqual({ reason: 'no_chartable_stat' });
   });
 
+  // Every prompt path already drops a stat below its sample floor. This one did
+  // not, so a week could narrate text that omits margin beside a chart of
+  // exactly that margin, which is the contradiction a reader resolves in favour
+  // of the picture. margin's floor is 6 per window; this one has 3.
+  it('does not draw a chartable stat that is below its sample floor', async () => {
+    const thin = { ...margin, sampleSize: 3 };
+
+    const kind = await renderDigestChart({ ...base, scoredPool: [scored(thin, 0.9)] });
+
+    expect(kind).toBeNull();
+    expect(mockRenderChart).not.toHaveBeenCalled();
+    const [, eventName, metadata] = only();
+    expect(eventName).toBe('digest.chart_degraded');
+    // Not no_chartable_stat: there was one, its evidence was too thin. Telling
+    // the two apart is the difference between a quiet week and a gated one.
+    expect(metadata).toEqual({ reason: 'below_sample_floor' });
+  });
+
+  // The filter has to run before the selector, not after it. Picking by score
+  // first would choose the thin margin and then refuse, reporting a degrade for
+  // a week that had a perfectly drawable runway in the same pool.
+  it('falls to a lower-scoring stat that clears its floor', async () => {
+    const thin = { ...margin, sampleSize: 3 };
+
+    const kind = await renderDigestChart({
+      ...base,
+      scoredPool: [scored(thin, 0.95), scored(runway, 0.4)],
+    });
+
+    expect(kind).toBe('runway');
+    expect(mockRenderChart).toHaveBeenCalledTimes(1);
+  });
+
   it('reports render_failed when the render degrades', async () => {
     mockRenderChart.mockResolvedValueOnce(null);
 
