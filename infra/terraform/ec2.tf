@@ -132,15 +132,27 @@ resource "aws_iam_role" "github_actions" {
       # condition on the role.
       #
       # main only, not refs/heads/*: no AWS workflow triggers on a branch push
-      # today, and a branch that added one should not reach this role. The
-      # three consumers all present ref:refs/heads/main, deploy-aws via
-      # workflow_run on main, deployed-sha-drift via schedule, migrate via
-      # dispatch from the default branch. Dispatching migrate.yml from a
-      # feature branch stops working, which for a migration tool is the point.
+      # today, and a branch that added one should not reach this role.
+      # Dispatching migrate.yml from a feature branch stops working, which for
+      # a migration tool is the point.
+      #
+      # Two subjects, because a job declaring an `environment` presents that in
+      # place of the ref rather than alongside it. deploy-aws.yml bound itself
+      # to environment production in #382 and stopped presenting
+      # refs/heads/main; the ref subject still covers deployed-sha-drift on its
+      # schedule and migrate on dispatch.
+      #
+      # environment:production carries no ref of its own, so what holds it to
+      # main is the environment's deployment branch policy, one custom policy
+      # for main, which lives in repo settings rather than here. Widening it
+      # widens this role and nothing turns red.
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:coreystevensdev/tellsight:ref:refs/heads/main"
+          "token.actions.githubusercontent.com:sub" = [
+            "repo:coreystevensdev/tellsight:ref:refs/heads/main",
+            "repo:coreystevensdev/tellsight:environment:production",
+          ]
         }
       }
     }]
