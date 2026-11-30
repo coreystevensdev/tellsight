@@ -232,7 +232,14 @@ export async function touchDataRefreshedIfRowsArrived(
 ): Promise<boolean> {
   const [moved] = await client
     .update(datasets)
-    .set({ dataRefreshedAt: new Date() })
+    // now() rather than new Date(): the value this is compared against,
+    // data_rows.created_at, is written by Postgres defaultNow(), and comparing
+    // two clocks with > means a node process even a millisecond behind the
+    // database reads rows it just wrote as newer than the stamp it just set.
+    // The next sync then advances again on those same rows, which is the bug
+    // this clause exists to prevent, reappearing intermittently. CI caught it
+    // on an unrelated PR after passing on its own.
+    .set({ dataRefreshedAt: sql`now()` })
     .where(
       and(
         eq(datasets.orgId, orgId),
