@@ -210,3 +210,51 @@ resource "aws_cloudwatch_metric_alarm" "claude_non_retryable" {
 
   tags = { Name = "${local.name}-claude-non-retryable" }
 }
+
+# The gap this closes was found by reading, not by an alert, which is the point.
+# The chart renderer threw on every digest from the day the feature shipped
+# until 2026-11-28, and all three alarms above stayed green the whole time:
+# the endpoint was healthy, Claude was uninvolved, and the digest job itself
+# SUCCEEDED, because a failed render degrades to a text-only email on purpose.
+# Those alarms watch for things stopping. This watches for a job that finished
+# and produced the wrong thing.
+#
+# Four messages, not five outcomes. no_chartable_stat and below_sample_floor
+# are ordinary weeks, and one org hits the latter every Sunday by design, so
+# alarming on them would page weekly for correct behaviour. These four are the
+# ones that mean something is broken rather than quiet.
+resource "aws_cloudwatch_log_metric_filter" "digest_chart_degraded" {
+  name           = "${local.name}-digest-chart-degraded"
+  log_group_name = aws_cloudwatch_log_group.containers.name
+  pattern        = "{ $.msg = \"Digest chart render failed, sending text-only\" || $.msg = \"Digest chart render threw, sending text-only\" || $.msg = \"Chart kind selected but its stat was not found\" || $.msg = \"Could not cache the digest chart, sending text-only\" }"
+
+  metric_transformation {
+    name      = "DigestChartDegraded"
+    namespace = "Tellsight/Jobs"
+    value     = "1"
+    # Absent is the healthy case, same reasoning as the digest filter above.
+    default_value = 0
+  }
+}
+
+# Weekly cadence, so the window is a day rather than the five minutes the other
+# job alarms use: the digest fires once on Sunday and a 300s window would close
+# long before a human looked. One degraded chart is worth knowing about, since
+# at this scale one is also all of them.
+resource "aws_cloudwatch_metric_alarm" "digest_chart_degraded" {
+  alarm_name          = "${local.name}-digest-chart-degraded"
+  alarm_description   = "A digest chart degraded for a reason that is not a quiet week. The email still sent, so nothing else alarms: the job succeeded and produced a text-only digest where a chart was selected and expected. This is the alarm the 2026-11 renderer outage needed and did not have."
+  namespace           = aws_cloudwatch_log_metric_filter.digest_chart_degraded.metric_transformation[0].namespace
+  metric_name         = aws_cloudwatch_log_metric_filter.digest_chart_degraded.metric_transformation[0].name
+  statistic           = "Sum"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 1
+  period              = 86400
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
+
+  tags = { Name = "${local.name}-digest-chart-degraded" }
+}
