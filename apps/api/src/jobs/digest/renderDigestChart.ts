@@ -121,6 +121,13 @@ export async function renderDigestChart({
 
   const rendered = await renderChart(input, { correlationId, orgId });
   if (!rendered) {
+    // The one abnormal degrade with no message at this level, which is why it
+    // was invisible for weeks: renderChart logs the specific failure through
+    // outcome.message, but that is a variable rather than a literal, so no
+    // metric filter can wait on it. The three siblings below and above each
+    // log a fixed string; this one did not, and the renderer being broken in
+    // every production build since the feature shipped raised nothing.
+    logger.warn({ correlationId, orgId, chartKind: kind }, 'Digest chart render failed, sending text-only');
     trackEventOrg(orgId, ANALYTICS_EVENTS.DIGEST_CHART_DEGRADED, { chartKind: kind, reason: 'render_failed' });
     return null;
   }
