@@ -101,6 +101,29 @@ describe('touchDataRefreshedIfRowsArrived', () => {
     expect((await refreshedAt()).getTime()).toBeGreaterThan(before.getTime());
   });
 
+  // The invariant the whole clause rests on, asserted directly rather than via
+  // the sequence above, which only fails when the two clocks happen to disagree.
+  // data_rows.created_at comes from Postgres defaultNow() and the stamp used to
+  // come from the node process, so a node clock behind the database left rows
+  // reading as newer than the refresh that had just accounted for them. The
+  // next sync advanced again on those same rows. CI caught it intermittently on
+  // an unrelated PR after this file passed on its own.
+  it('leaves no row looking newer than the refresh it just wrote', async () => {
+    await addRow('2026-04-01');
+    expect(await touchDataRefreshedIfRowsArrived(orgId, datasetId, dbAdmin)).toBe(true);
+
+    const [{ stragglers }] = await dbAdmin.execute(
+      `SELECT count(*)::int AS stragglers FROM data_rows r
+         JOIN datasets d ON d.id = r.dataset_id
+        WHERE d.id = ${datasetId} AND r.created_at > d.data_refreshed_at`,
+    ) as unknown as [{ stragglers: number }];
+    expect(stragglers).toBe(0);
+
+    // And therefore the immediate next call declines, every time rather than
+    // most of the time.
+    expect(await touchDataRefreshedIfRowsArrived(orgId, datasetId, dbAdmin)).toBe(false);
+  });
+
   it('leaves another org dataset alone', async () => {
     const before = await refreshedAt();
 
