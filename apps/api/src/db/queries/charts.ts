@@ -5,6 +5,7 @@ import type {
   ChartData,
   ChartFilters,
   Granularity,
+  YoyComparisonPoint,
 } from 'shared/types';
 import { db, type DbTransaction } from '../../lib/db.js';
 import {
@@ -227,25 +228,35 @@ export async function getChartData(
   });
 
   const years = [...revenueByYearMonth.keys()].sort();
-  const yoyComparison =
-    years.length >= 2
-      ? Array.from({ length: 12 }, (_, monthIdx) => {
-          const currentYear = years[years.length - 1]!;
-          const priorYear = years[years.length - 2]!;
-          const current = revenueByYearMonth.get(currentYear)?.get(monthIdx) ?? 0;
-          const prior = revenueByYearMonth.get(priorYear)?.get(monthIdx) ?? 0;
-          const changePercent =
-            prior > 0 ? Math.round(((current - prior) / prior) * 1000) / 10 : null;
-          return {
-            month: MONTH_LABELS[monthIdx]!,
-            currentRevenue: round2(current),
-            priorRevenue: round2(prior),
-            changePercent,
-            currentYearLabel: currentYear,
-            priorYearLabel: priorYear,
-          };
-        }).filter((p) => p.currentRevenue > 0 || p.priorRevenue > 0)
-      : [];
+  const yoyComparison: YoyComparisonPoint[] = [];
+  if (years.length >= 2) {
+    const currentYear = years[years.length - 1]!;
+    const priorYear = years[years.length - 2]!;
+    const currentMap = revenueByYearMonth.get(currentYear)!;
+    const priorMap = revenueByYearMonth.get(priorYear)!;
+    for (let monthIdx = 0; monthIdx < 12; monthIdx++) {
+      const current = currentMap.get(monthIdx);
+      const prior = priorMap.get(monthIdx);
+      // Both sides measured, or the month is not a comparison. `?? 0` turned an
+      // unmeasured month into a zero bar and the filter kept the month when
+      // either side was non-zero, so a dataset starting mid-year drew January's
+      // revenue against $0 for the prior year. That reads as revenue appearing
+      // out of nothing, and changePercent is null in precisely that case, so no
+      // number contradicts the picture. computeYearOverYear already skips these
+      // months, which means the chart was drawing comparisons the AI summary
+      // refuses to make.
+      if (current === undefined || prior === undefined) continue;
+      yoyComparison.push({
+        month: MONTH_LABELS[monthIdx]!,
+        currentRevenue: round2(current),
+        priorRevenue: round2(prior),
+        changePercent:
+          prior > 0 ? Math.round(((current - prior) / prior) * 1000) / 10 : null,
+        currentYearLabel: currentYear,
+        priorYearLabel: priorYear,
+      });
+    }
+  }
 
   return {
     revenueTrend,
