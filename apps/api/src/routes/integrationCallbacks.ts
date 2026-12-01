@@ -51,8 +51,26 @@ import { enqueueSyncJob as enqueueXeroSyncJob } from '../services/integrations/x
 const REALM_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function registerIntegrationCallbacks(router: Router): void {
+  /**
+   * Express hands back a repeated query parameter as an array, so `?code=a&code=b`
+   * makes `req.query.code` an array. These callbacks cast `req.query` to
+   * `Record<string, string | undefined>`, which silenced the type checker and let
+   * an array reach a format check: `REALM_ID.test(['123'])` coerces to the string
+   * '123' and passes, and `realmId.length` in the log then reports the element
+   * count rather than the character count.
+   *
+   * A repeated parameter on an OAuth callback is not a legitimate request, so
+   * anything that is not a plain string is discarded and the existing
+   * missing-value guards reject it.
+   */
+  const oneString = (value: unknown): string | undefined =>
+    typeof value === 'string' ? value : undefined;
+
   router.get('/quickbooks/callback', async (req: Request, res: Response) => {
-    const { code, realmId, state, error } = req.query as Record<string, string | undefined>;
+    const code = oneString(req.query.code);
+    const realmId = oneString(req.query.realmId);
+    const state = oneString(req.query.state);
+    const error = oneString(req.query.error);
     const dashboardUrl = `${env.APP_URL}/dashboard`;
 
     if (error) {
@@ -141,8 +159,9 @@ export function registerIntegrationCallbacks(router: Router): void {
   });
 
   router.get('/shopify/callback', async (req: Request, res: Response) => {
-    const query = req.query as Record<string, string | undefined>;
-    const { code, shop, state } = query;
+    const code = oneString(req.query.code);
+    const shop = oneString(req.query.shop);
+    const state = oneString(req.query.state);
     const dashboardUrl = `${env.APP_URL}/dashboard`;
 
     if (!shop || !shopifyOAuth.isValidShopDomain(shop)) {
@@ -153,7 +172,11 @@ export function registerIntegrationCallbacks(router: Router): void {
 
     // HMAC proves the redirect actually came from Shopify; state proves it's
     // this browser's own flow. Independent checks, both required.
-    if (!shopifyOAuth.verifyHmac(query)) {
+    // Deliberately the untouched query: the digest has to cover what Shopify
+    // actually sent. A duplicated parameter interpolates as `code=a,b` and fails
+    // the comparison, which is the outcome we want, where normalising first
+    // could turn a tampered callback into one that verifies.
+    if (!shopifyOAuth.verifyHmac(req.query as Record<string, string | undefined>)) {
       logger.warn({ shop }, 'Shopify OAuth callback failed HMAC verification');
       res.redirect(`${dashboardUrl}?shopify=error`);
       return;
@@ -235,7 +258,9 @@ export function registerIntegrationCallbacks(router: Router): void {
   // check and the state cookie is the only thing standing between this and a
   // forged redirect.
   router.get('/square/callback', async (req: Request, res: Response) => {
-    const { code, state, error } = req.query as Record<string, string | undefined>;
+    const code = oneString(req.query.code);
+    const state = oneString(req.query.state);
+    const error = oneString(req.query.error);
     const dashboardUrl = `${env.APP_URL}/dashboard`;
 
     if (error) {
@@ -317,7 +342,9 @@ export function registerIntegrationCallbacks(router: Router): void {
   // tenant is not in the callback: Xero hands back a code and the organisations
   // it grants have to be read from /connections with the resulting token.
   router.get('/xero/callback', async (req: Request, res: Response) => {
-    const { code, state, error } = req.query as Record<string, string | undefined>;
+    const code = oneString(req.query.code);
+    const state = oneString(req.query.state);
+    const error = oneString(req.query.error);
     const dashboardUrl = `${env.APP_URL}/dashboard`;
 
     if (error) {
