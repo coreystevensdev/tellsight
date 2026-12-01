@@ -4,8 +4,13 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { Webhook } from 'svix';
 
-// 32 random bytes, base64: svix accepts whsec_<base64> as the shared secret.
-const TEST_SECRET = 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw';
+// svix needs whsec_<base64>, built here at runtime so no high-entropy literal
+// sits in the file at all. A random-looking base64 constant is indistinguishable
+// from a real secret to a scanner, and this line tripped both GitHub's and the
+// gitleaks job in CI. stripeSignature.test.ts made the same swap for the same
+// reason; it just did not need base64, so a plain string was enough there.
+const TEST_SECRET =
+  'whsec_' + Buffer.from('tellsight-resend-webhook-test-32').toString('base64');
 
 const mockTrackEvent = vi.fn();
 const mockTrackEventSystem = vi.fn();
