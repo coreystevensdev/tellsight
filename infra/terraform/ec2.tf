@@ -207,17 +207,17 @@ resource "aws_iam_role_policy" "github_actions" {
 # IAM: alarm-drift role (one read action, main only)
 # ------------------------------------------------------------------
 
-# Separate from github_actions deliberately. alarm-pattern-drift.yml needs
-# exactly one read action, and putting it on the deploy role would have meant
-# that workflow also held ssm:SendCommand on every instance, which is remote
-# execution on production. The role is the grant, not the statement appended
-# to it.
+# Separate from github_actions deliberately. The drift checks need read actions
+# only, and putting them on the deploy role would have meant those workflows
+# also held ssm:SendCommand on every instance, which is remote execution on
+# production. The role is the grant, not the statement appended to it.
 #
-# Trust is scoped to main, unlike the deploy role's repo-wide wildcard: a
-# scheduled or dispatched run from the default branch presents
+# Still named alarm-drift though it now also backs oidc-subject-drift.yml. The
+# name is in a repo secret, so renaming it costs more than it reads.
+#
+# A scheduled or dispatched run from the default branch presents
 # repo:coreystevensdev/tellsight:ref:refs/heads/main, and nothing else has any
-# reason to assume this. The deploy role's wildcard is pre-existing and worth
-# narrowing on its own; this role does not inherit the problem.
+# reason to assume this, so one subject is the whole grant.
 resource "aws_iam_role" "alarm_drift" {
   name = "${local.name}-alarm-drift"
 
@@ -250,12 +250,26 @@ resource "aws_iam_role_policy" "alarm_drift" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Sid      = "ReadMetricFilters"
-      Effect   = "Allow"
-      Action   = "logs:DescribeMetricFilters"
-      Resource = "${aws_cloudwatch_log_group.containers.arn}:*"
-    }]
+    Statement = [
+      {
+        Sid      = "ReadMetricFilters"
+        Effect   = "Allow"
+        Action   = "logs:DescribeMetricFilters"
+        Resource = "${aws_cloudwatch_log_group.containers.arn}:*"
+      },
+      # Named rather than "*": GetRole on every role would list the deploy
+      # role's policies too, and a read-only check has no reason to enumerate
+      # what it is not comparing.
+      {
+        Sid    = "ReadOwnTrustPolicies"
+        Effect = "Allow"
+        Action = "iam:GetRole"
+        Resource = [
+          aws_iam_role.github_actions.arn,
+          aws_iam_role.alarm_drift.arn,
+        ]
+      },
+    ]
   })
 }
 

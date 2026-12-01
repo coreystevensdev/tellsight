@@ -1,0 +1,114 @@
+name: OIDC Subject Drift
+
+# A role's trust policy names the exact subjects it accepts, and a workflow's
+# subject is decided by how its job is written. The two drift apart in both
+# directions with nothing turning red: an apply that drops a subject breaks the
+# workflow presenting it, and a job that starts presenting a new one breaks on
+# its next run.
+#
+# #382 is why this exists. It bound the deploy to a production environment,
+# which changed its subject to environment:production, and touched only the
+# workflow. The second subject was added to the live role outside terraform, so
+# ec2.tf kept declaring one and every plan for twelve days proposed removing
+# the only subject the deploy can present. The alarm from #450 sat unapplied
+# behind that plan.
+#
+# Two jobs because there are two questions, and only one of them needs AWS.
+on:
+  schedule:
+    # Daily, offset from alarm-pattern-drift so two scheduled runs do not
+    # contend for the same minute.
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      # Any workflow can gain a role or an environment, so the whole directory
+      # is the trigger rather than the four files that assume one today.
+      - '.github/workflows/**'
+      - 'infra/terraform/ec2.tf'
+      - 'scripts/check-oidc-subjects.mjs'
+
+permissions:
+  contents: read
+
+# No setup-node and no setup-workspace, matching alarm-pattern-drift.yml:
+# check-oidc-subjects.mjs imports only node:fs and node:path, and setup-node
+# would find pnpm-lock.yaml and then fail looking for a pnpm this job has no
+# reason to install.
+jobs:
+  # Repo against itself: does ec2.tf accept what the workflows present? Runs on
+  # pull_request deliberately and therefore holds no credentials: no id-token,
+  # no role, no AWS. This is the half that catches the next #382 before merge.
+  repo-consistency:
+    name: ec2.tf accepts what the workflows present
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - run: node scripts/check-oidc-subjects.mjs --from-terraform infra/terraform/ec2.tf
+
+  # Live roles against the workflows. This is the half that catches an
+  # unapplied ec2.tf, which is the state that hid #382, and the only half that
+  # needs credentials, so it never runs from a pull request.
+  deployed:
+    name: Live trust policies accept what the workflows present
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6
+        with:
+          # The read-only drift role, not the deploy role, which carries
+          # ssm:SendCommand on every instance.
+          role-to-assume: ${{ secrets.AWS_ALARM_DRIFT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # get-role returns one role, so both are slurped into an array. The
+      # script fails if either is missing rather than checking whichever
+      # arrived.
+      - name: Compare live trust policies against the workflows
+        run: |
+          set -euo pipefail
+          for role in tellsight-github-actions tellsight-alarm-drift; do
+            aws iam get-role --role-name "$role" --output json
+          done | jq -s '.' > /tmp/roles.json
+          node scripts/check-oidc-subjects.mjs < /tmp/roles.json
+
+      # environment:production encodes no ref, so the trust policy alone does
+      # not hold the deploy to main. The environment's deployment branch policy
+      # does, and it lives in repo settings where no diff shows it changing.
+      - name: Production environment is still restricted to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/environments/production" > /tmp/env.json
+          gh api "repos/${GITHUB_REPOSITORY}/environments/production/deployment-branch-policies" > /tmp/pol.json
+
+          custom=$(jq -r '.deployment_branch_policy.custom_branch_policies' /tmp/env.json)
+          branches=$(jq -r '[.branch_policies[].name] | sort | join(",")' /tmp/pol.json)
+
+          echo "custom_branch_policies: $custom"
+          echo "allowed branches: $branches"
+
+          if [ "$custom" != "true" ] || [ "$branches" != "main" ]; then
+            echo "::error::The production environment no longer restricts deployments to main alone."
+            echo "Any branch it now allows can mint repo:${GITHUB_REPOSITORY}:environment:production"
+            echo "and assume the deploy role, which carries ssm:SendCommand on every instance."
+            exit 1
+          fi
