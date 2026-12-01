@@ -37,6 +37,23 @@ updates:
       - dependency-name: "eslint"
         update-types: ["version-update:semver-major"]
 
+  # Dockerfile.api and Dockerfile.web both sit at the root, so one entry covers
+  # them. Not compose: this ecosystem reads FROM lines, and the images in
+  # docker-compose.yml (postgres, redis, prometheus, grafana) are not scanned
+  # by it. Those stay a manual job.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/New_York"
+    commit-message:
+      prefix: "chore(docker)"
+      include: "scope"
+    labels:
+      - "dependencies"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
