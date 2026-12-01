@@ -61,7 +61,7 @@ describe('renderChart (real pipeline, per the compatibility spike)', () => {
 describe('axis text actually renders', () => {
   // The three checks above pass on a chart with no text at all: a textless
   // render is a few hundred bytes, which clears both the PNG magic check and
-  // the 80KB budget. node:22-slim ships no fonts, so that is exactly what
+  // the 80KB budget. node:24-slim ships no fonts, so that is exactly what
   // production was sending until the font was bundled. X axis tick labels are
   // the only thing drawn below the plot area, so ink in that strip is text.
   async function darkPixelsBelowPlot(png: Buffer): Promise<number> {

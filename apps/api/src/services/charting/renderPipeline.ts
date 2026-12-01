@@ -30,7 +30,7 @@ import type { MarginChartPoint } from './charts/MarginEmailChart.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// node:22-slim carries no fonts and no fontconfig, so loadSystemFonts resolved
+// node:24-slim carries no fonts and no fontconfig, so loadSystemFonts resolved
 // nothing in the deployed image and every chart rendered with its axis labels
 // missing: byte-identical to passing loadSystemFonts false. It looked right in
 // dev and in CI because both have system fonts. Shipping the file is also what
