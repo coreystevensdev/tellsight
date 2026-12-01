@@ -296,6 +296,47 @@ describe('getChartData', () => {
 
       expect(result.yoyComparison).toEqual([]);
     });
+
+    it('drops a month only one of the two years measured', async () => {
+      // 2025 has January and June, 2026 has January and February. Only January
+      // is a comparison. February and June each existed in one year, and used
+      // to render a full bar against a $0 bar for the year with no data.
+      setupMocks(
+        [{ minDate: '2025-01-01', maxDate: '2026-02-28' }],
+        [
+          aggRow({ bucket: '2025-01', parentCategory: 'Income', category: 'Sales', total: '1000', year: '2025', monthIdx: '0' }),
+          aggRow({ bucket: '2025-06', parentCategory: 'Income', category: 'Sales', total: '900', year: '2025', monthIdx: '5' }),
+          aggRow({ bucket: '2026-01', parentCategory: 'Income', category: 'Sales', total: '1200', year: '2026', monthIdx: '0' }),
+          aggRow({ bucket: '2026-02', parentCategory: 'Income', category: 'Sales', total: '1800', year: '2026', monthIdx: '1' }),
+        ],
+      );
+
+      const result = await getChartData(1);
+
+      expect(result.yoyComparison.map((p) => p.month)).toEqual(['Jan']);
+      expect(result.yoyComparison[0]!.changePercent).toBe(20);
+    });
+
+    it('keeps a month both years measured even when one is zero', async () => {
+      // A measured zero is a real decline and has to stay on the chart. This is
+      // the case that separates the rule from "drop anything that looks empty".
+      setupMocks(
+        [{ minDate: '2025-01-01', maxDate: '2026-01-31' }],
+        [
+          aggRow({ bucket: '2025-01', parentCategory: 'Income', category: 'Sales', total: '1000', year: '2025', monthIdx: '0' }),
+          aggRow({ bucket: '2026-01', parentCategory: 'Income', category: 'Sales', total: '0', year: '2026', monthIdx: '0' }),
+        ],
+      );
+
+      const result = await getChartData(1);
+
+      expect(result.yoyComparison.map((p) => p.month)).toEqual(['Jan']);
+      expect(result.yoyComparison[0]).toMatchObject({
+        currentRevenue: 0,
+        priorRevenue: 1000,
+        changePercent: -100,
+      });
+    });
   });
 });
 
