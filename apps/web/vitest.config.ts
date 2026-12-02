@@ -27,13 +27,24 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text-summary', 'lcov'],
       exclude: ['node_modules', '.next', 'test/**', '**/*.config.*', '**/*.d.ts'],
-      // Ratchet, not target. Measured 2026-10-29: 89.23% statements,
-      // 80.06% branches, 85.95% functions and 91.55% lines. Keep these just
-      // below the measured baseline and raise them as coverage climbs.
+      // Ratchet, not target. Re-measured 2026-12-01 over four runs, because this
+      // package is the one here that is not deterministic: 1,403 tests, and the
+      // figures move between runs as 89.27-89.30% statements, 80.68-80.71%
+      // branches, 86.42-86.53% functions, 91.38% lines. apps/api and
+      // packages/shared repeat byte-identical; this one does not, which is what
+      // jsdom plus React ordering buys you.
+      //
+      // So the floors are set against the minimum observed and not a single
+      // reading. 86 for functions and not 87, even though one run said 86.53.
+      //
+      // Branches and functions climbed since 2026-10-29, so those move up.
+      // Statements barely moved. Lines went the other way, 91.55% to 91.38%, so
+      // that floor stays at 91 rather than being raised on an assumption that
+      // coverage only ever improves.
       thresholds: {
         statements: 89,
-        branches: 79,
-        functions: 85,
+        branches: 80,
+        functions: 86,
         lines: 91,
       },
     },
