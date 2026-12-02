@@ -17,14 +17,24 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'lcov'],
-      // CI ratchet measured 2026-10-27: 88.51% statements, 82.77% branches,
-      // 84.78% functions and 89.18% lines. Keep these just below the measured
-      // baseline so normal instrumentation variance stays green while a real
-      // coverage regression fails the required API job.
+      // CI ratchet re-measured 2026-12-01: 89.22% statements, 83.27% branches,
+      // 85.69% functions and 89.91% lines, across 3,728 tests. All four climbed
+      // from the 2026-10-27 reading, so three floors move up and lines stays at
+      // 89 because 89.91 does not clear 90.
+      //
+      // Vitest compares the exact figure with >=, verified: 90.34% fails a
+      // 90.4% threshold and an exact tie passes. So there is no rounding slack
+      // to leave room for, unlike coverage.py, which needs precision = 2 to
+      // stop a floor of N passing at N minus 0.4.
+      //
+      // This suite repeats byte-identical across runs, so the thin-looking
+      // margins are real margin. Coverage is quantized anyway: one lost branch
+      // here is 1 of 4,825 and moves the figure further than any of these
+      // floors sit from the measurement.
       thresholds: {
-        statements: 88,
-        branches: 82,
-        functions: 84,
+        statements: 89,
+        branches: 83,
+        functions: 85,
         lines: 89,
       },
     },
