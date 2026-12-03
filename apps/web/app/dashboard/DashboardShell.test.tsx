@@ -107,18 +107,22 @@ vi.mock('./FilterBar', () => ({
   computeDateRange: () => null,
 }));
 
+let lastRefreshComplete: (() => void) | undefined;
 vi.mock('./AiSummaryCard', () => ({
-  AiSummaryCard: ({ datasetId, cachedContent, cachedStaleAt, uncopiedShareLink, className }: { datasetId: number | null; cachedContent?: string; cachedStaleAt?: string | null; uncopiedShareLink?: string | null; className?: string }) => (
-    <div
-      data-testid="ai-summary-card"
-      data-dataset-id={datasetId}
-      data-cached-stale-at={cachedStaleAt ?? ''}
-      data-uncopied-share-link={uncopiedShareLink ?? ''}
-      className={className}
-    >
-      {cachedContent ?? 'AI Summary'}
-    </div>
-  ),
+  AiSummaryCard: ({ datasetId, cachedContent, cachedStaleAt, uncopiedShareLink, onRefreshComplete, className }: { datasetId: number | null; cachedContent?: string; cachedStaleAt?: string | null; uncopiedShareLink?: string | null; onRefreshComplete?: () => void; className?: string }) => {
+    lastRefreshComplete = onRefreshComplete;
+    return (
+      <div
+        data-testid="ai-summary-card"
+        data-dataset-id={datasetId}
+        data-cached-stale-at={cachedStaleAt ?? ''}
+        data-uncopied-share-link={uncopiedShareLink ?? ''}
+        className={className}
+      >
+        {cachedContent ?? 'AI Summary'}
+      </div>
+    );
+  },
 }));
 
 vi.mock('./AiSummaryErrorBoundary', () => ({
@@ -452,6 +456,21 @@ describe('DashboardShell', () => {
     mockForgetLink.mockClear();
 
     rerender(<DashboardShell {...props} {...change} />);
+
+    expect(mockForgetLink).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets an uncopied share link when a refresh finishes, though no prop changed', () => {
+    render(
+      <DashboardShell
+        initialData={fullData}
+        cachedSummary="Acme Corp had a strong month."
+        cachedStaleAt="2026-12-03T00:00:00.000Z"
+      />,
+    );
+    mockForgetLink.mockClear();
+
+    lastRefreshComplete?.();
 
     expect(mockForgetLink).toHaveBeenCalledTimes(1);
   });

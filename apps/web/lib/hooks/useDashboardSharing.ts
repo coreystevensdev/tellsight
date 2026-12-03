@@ -49,6 +49,7 @@ export function useDashboardSharing(
     copyLink,
     linkStatus,
     uncopiedLink,
+    forgetLink,
     exportPdf,
     pdfStatus,
   };

@@ -624,6 +624,46 @@ describe('AiSummaryCard', () => {
       // passing on an empty card.
       expect(screen.getByText('Prior summary')).toBeTruthy();
     });
+
+    it.each(['done', 'timeout'])(
+      'calls onRefreshComplete once a refresh ends with %s',
+      (status) => {
+        mockUseAiStream.mockImplementation((id: number | null) =>
+          defaultHookReturn(id === null ? {} : { status, text: 'Fresh summary' }),
+        );
+        const onRefreshComplete = vi.fn();
+        const past = new Date(Date.now() - 60_000).toISOString();
+
+        render(
+          <AiSummaryCard
+            datasetId={42}
+            cachedContent="Prior summary"
+            cachedStaleAt={past}
+            hasAuth
+            onRefreshComplete={onRefreshComplete}
+          />,
+        );
+        expect(onRefreshComplete).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: /refresh insights/i }));
+
+        expect(screen.getByText('Fresh summary')).toBeTruthy();
+        expect(onRefreshComplete).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    // After a breakpoint remount this is a cache hit of the summary a link was made from.
+    it('does not call onRefreshComplete for a summary nobody refreshed', () => {
+      mockUseAiStream.mockReturnValue(
+        defaultHookReturn({ status: 'done', text: 'Cached summary' }),
+      );
+      const onRefreshComplete = vi.fn();
+
+      render(<AiSummaryCard datasetId={42} hasAuth onRefreshComplete={onRefreshComplete} />);
+
+      expect(screen.getByText('Cached summary')).toBeTruthy();
+      expect(onRefreshComplete).not.toHaveBeenCalled();
+    });
   });
 });
 

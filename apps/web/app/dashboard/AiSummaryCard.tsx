@@ -34,6 +34,8 @@ interface AiSummaryCardProps {
   transparencyOpen?: boolean;
   onMetadataReady?: (metadata: TransparencyMetadata | null) => void;
   onStreamComplete?: () => void;
+  // Only a Refresh click's stream fires this. A cache hit ends on 'done' too and saves nothing.
+  onRefreshComplete?: () => void;
   onShare?: () => Promise<void>;
   onShareDownload?: () => void;
   onShareCopy?: () => Promise<void>;
@@ -68,6 +70,7 @@ export function AiSummaryCard({
   transparencyOpen,
   onMetadataReady,
   onStreamComplete,
+  onRefreshComplete,
   onShare,
   onShareDownload,
   onShareCopy,
@@ -137,6 +140,10 @@ export function AiSummaryCard({
   useEffect(() => {
     if (status === 'done' || status === 'timeout') onStreamComplete?.();
   }, [status, onStreamComplete]);
+
+  useEffect(() => {
+    if (refreshing && (status === 'done' || status === 'timeout')) onRefreshComplete?.();
+  }, [refreshing, status, onRefreshComplete]);
   const retryPending = status === 'connecting' && text === '';
 
   const router = useRouter();
