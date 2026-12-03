@@ -718,13 +718,17 @@ describe('streamToSSE', () => {
     }
 
     it('caches a summary whose only figures sat inside a made-up cite, since the stored text has none', async () => {
-      streamWithMadeUpCite('Revenue rose <cite id="bogus">$9,999 and 77% and $123,456</cite> this year.');
+      streamWithMadeUpCite(
+        'Revenue rose <cite id="bogus">$9,999 and 77% and $123,456</cite> this year.',
+      );
 
       const { res } = createMockRes();
       const { streamToSSE } = await import('./streamHandler.js');
       await streamToSSE(res, 1, 42, 99, 'pro');
 
-      expect(mockValidateSummary).toHaveBeenCalledWith('Revenue rose  this year.', [], { referenceText: '' });
+      expect(mockValidateSummary).toHaveBeenCalledWith('Revenue rose  this year.', [], {
+        referenceText: '',
+      });
       expect(mockStoreSummary).toHaveBeenCalledWith(
         expect.objectContaining({ content: 'Revenue rose  this year.' }),
       );

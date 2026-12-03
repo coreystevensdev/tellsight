@@ -94,13 +94,61 @@ function unmatchedOnEachLine(ctx: AssembledContext): string[] {
   });
 }
 
+function allStatsContext(rows: DataRow[]): AssembledContext {
+  const stats = computeStats(rows, { now: NOW, financials: FINANCIALS, categoryPlans: PLANS });
+  return assemblePrompt(rankInsights(stats), DATASET_ID, undefined, null, NOW, '', true);
+}
+
+// The stream's own selection: plans loaded, no financials, sample-size floor, top 8.
+function streamContext(): AssembledContext {
+  const stats = computeStats(cafeRows(), {
+    now: NOW,
+    trendMinPoints: scoringConfig.thresholds.trendMinDataPoints,
+    categoryPlans: PLANS,
+  });
+  return assemblePrompt(
+    rankInsights(stats, new Set(), DATASET_ID),
+    DATASET_ID,
+    undefined,
+    RESTAURANT,
+    NOW,
+  );
+}
+
+// Each printed figure rounded or ranged, the way v2.4-system.md asks prose to soften it.
+function roundedForms(printed: string): string[] {
+  const forms: string[] = [];
+  for (const m of printed.matchAll(/\$([\d,]+(?:\.\d+)?)/g)) {
+    const v = parseFloat(m[1]!.replace(/,/g, ''));
+    if (v === 0) continue;
+    const oneFigure = Number(v.toPrecision(1));
+    forms.push(`$${oneFigure.toLocaleString('en-US')}`);
+    if (oneFigure >= 1000) forms.push(`$${oneFigure / 1000}k`);
+    if (v >= 1000) {
+      const k = Math.floor(v / 1000);
+      forms.push(`$${Math.round(v / 1000)}k`, `$${k}-${k + 1}k`);
+    } else {
+      const step = v >= 10 ? 10 : 1;
+      const lo = Math.floor(v / step) * step;
+      forms.push(`$${lo}-${lo + step}`);
+    }
+  }
+  for (const m of printed.matchAll(/(\d+(?:\.\d+)?)%/g)) {
+    const v = parseFloat(m[1]!);
+    if (v === 0) continue;
+    forms.push(`${Number(v.toPrecision(1))}%`, `${Math.floor(v)}-${Math.floor(v) + 1}%`);
+    // Not below 1%, where a whole percent is coarser than the figure's first digit.
+    if (v >= 1) forms.push(`${Math.round(v)}%`);
+  }
+  return forms;
+}
+
 describe('figures assemblePrompt prints', () => {
   it('pass validateSummary against the stat that printed them, for every stat type', () => {
     const covered = new Set<string>();
     const unmatched: string[] = [];
     for (const rows of [cafeRows(), cafeRows(true)]) {
-      const stats = computeStats(rows, { now: NOW, financials: FINANCIALS, categoryPlans: PLANS });
-      const ctx = assemblePrompt(rankInsights(stats), DATASET_ID, undefined, null, NOW, '', true);
+      const ctx = allStatsContext(rows);
       for (const stat of ctx.promptedStats) covered.add(stat.statType);
       unmatched.push(...unmatchedOnEachLine(ctx));
     }
@@ -109,14 +157,29 @@ describe('figures assemblePrompt prints', () => {
     expect(unmatched).toEqual([]);
   });
 
-  // The stream's own selection: plans loaded, no financials, sample-size floor, top 8.
+  it('pass in round thousands, one significant figure, a whole percent and a range around them', () => {
+    const prompts = [streamContext(), allStatsContext(cafeRows()), allStatsContext(cafeRows(true))];
+    let checked = 0;
+    const refused: string[] = [];
+    for (const ctx of prompts) {
+      const statsById = new Map(ctx.promptedStats.map((s) => [statInstanceId(s, DATASET_ID), s]));
+      for (const { id, printed } of statLines(ctx)) {
+        const stat = statsById.get(id)!;
+        for (const form of roundedForms(printed)) {
+          checked++;
+          if (validateSummary(`That came to ${form}.`, [stat]).unmatchedNumbers.length > 0) {
+            refused.push(`${stat.statType}: ${form}`);
+          }
+        }
+      }
+    }
+
+    expect(checked).toBeGreaterThan(0);
+    expect(refused).toEqual([]);
+  });
+
   it('leave a summary of the stream prompt clean, benchmarks included', () => {
-    const stats = computeStats(cafeRows(), {
-      now: NOW,
-      trendMinPoints: scoringConfig.thresholds.trendMinDataPoints,
-      categoryPlans: PLANS,
-    });
-    const ctx = assemblePrompt(rankInsights(stats, new Set(), DATASET_ID), DATASET_ID, undefined, RESTAURANT, NOW);
+    const ctx = streamContext();
     const summary = [
       ...statLines(ctx).map((line) => line.printed),
       'Restaurants usually net 3-9%, full-service closer to 3% to 5%, at $100K to $500K a year.',
@@ -148,16 +211,21 @@ describe('injected benchmarks', () => {
 
     expect(validateSummary(prose, [], { referenceText }).unmatchedNumbers).toEqual([]);
     // Without them every figure in the sentence goes unmatched.
-    expect(validateSummary(prose, []).unmatchedNumbers.map((u) => u.raw)).toEqual(
-      expect.arrayContaining(['9%', '3%', '5%']),
-    );
+    const withoutBenchmarks = validateSummary(prose, []).unmatchedNumbers.map((u) => u.raw);
+    expect(withoutBenchmarks).toEqual(['3-9%', '3%', '5%']);
+  });
+
+  it('count both ends of a printed range', () => {
+    const { referenceText } = assemblePrompt([], DATASET_ID, undefined, RESTAURANT, NOW);
+    const report = validateSummary('The best of them net 9%.', [], { referenceText });
+
+    expect(report.unmatchedNumbers).toEqual([]);
   });
 
   it('do not cover a range the prompt never gave', () => {
     const { referenceText } = assemblePrompt([], DATASET_ID, undefined, RESTAURANT, NOW);
     const report = validateSummary('Most restaurants net 12-18%.', [], { referenceText });
 
-    // The 12 has no percent sign of its own, so today only 18% is read.
-    expect(report.unmatchedNumbers.map((u) => u.raw)).toContain('18%');
+    expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual(['12-18%']);
   });
 });

@@ -15,6 +15,8 @@ import { StatType } from './types.js';
 export interface UnmatchedNumber {
   raw: string;
   value: number;
+  // A range's top, with its bottom in value.
+  high?: number;
   kind: 'currency' | 'percent';
 }
 
@@ -37,10 +39,19 @@ const AMOUNT = String.raw`\d+(?:,\d{3})*(?:\.\d+)?|\.\d+`;
 // The prompt itself writes "$X/mo" and "$11k/month", so a slash rules out only a spaced letter ("$4,000 m/m").
 const MAGNITUDE = String.raw`[ \t]*(?:thousand|million|billion|bn|mm|mn)|-(?:thousand|million|billion)|[kmb]|[ \t]+[kmb](?!\/)`;
 // A magnitude counts only where its word ends, so "$5 but", "$5 months" and "$40 B2B" stay as written.
-const CURRENCY_RE = new RegExp(String.raw`\$\s*(${AMOUNT})(?:(${MAGNITUDE})(?![a-z\d]))?`, 'gi');
+const SCALED = String.raw`(${AMOUNT})(?:(${MAGNITUDE})(?![a-z\d]))?`;
+const DASH = String.raw`[ \t]*[-\u2013][ \t]*`;
+const CURRENCY_RE = new RegExp(String.raw`\$\s*${SCALED}`, 'gi');
 const PERCENT_RE = new RegExp(String.raw`(${AMOUNT})\s*%`, 'g');
-// The low end of "3-9%", which PERCENT_RE misses because only the high end has the sign.
-const RANGE_LOW_RE = /(\d+(?:\.\d+)?)\s*-\s*(?=\d+(?:\.\d+)?\s*%)/g;
+// "X to Y" stays two figures, since "from $26k to $20k" is a trajectory rather than a range.
+const CURRENCY_RANGES = [
+  new RegExp(String.raw`\$\s*${SCALED}${DASH}\$?[ \t]*${SCALED}`, 'gi'),
+  new RegExp(String.raw`between[ \t]+\$\s*${SCALED}[ \t]+and[ \t]+\$\s*${SCALED}`, 'gi'),
+];
+const PERCENT_RANGES = [
+  new RegExp(String.raw`(${AMOUNT})(?:\s*%)?${DASH}(${AMOUNT})\s*%`, 'g'),
+  new RegExp(String.raw`between[ \t]+(${AMOUNT})(?:\s*%)?[ \t]+and[ \t]+(${AMOUNT})\s*%`, 'gi'),
+];
 const SUFFIX_MULT: Record<string, number> = {
   k: 1e3,
   thousand: 1e3,
@@ -61,14 +72,63 @@ interface AllowedSets {
   percent: number[];
 }
 
-function parseAmount(written: string): number {
-  return parseFloat(written.replace(/,/g, ''));
+// place is what the last written digit is worth: 1,000 in "$20k", 0.1 in "14.6%".
+interface Written {
+  value: number;
+  place: number;
+  sigFigs: number;
+  trailingZeros: number;
 }
 
-function parseCurrency(match: RegExpMatchArray): number {
-  const base = parseAmount(match[1]!);
-  const suffix = match[2]?.replace(/[^a-z]/gi, '').toLowerCase();
-  return suffix ? base * SUFFIX_MULT[suffix]! : base;
+interface Claim {
+  raw: string;
+  kind: 'currency' | 'percent';
+  low: Written;
+  high?: Written;
+}
+
+function written(amount: string, magnitude?: string): Written {
+  const digits = amount.replace(/,/g, '');
+  const scale = magnitude ? SUFFIX_MULT[magnitude.replace(/[^a-z]/gi, '').toLowerCase()]! : 1;
+  const point = digits.indexOf('.');
+  const significant = digits.replace('.', '').replace(/^0+/, '');
+  return {
+    value: parseFloat(digits) * scale,
+    place: point === -1 ? scale : scale / 10 ** (digits.length - point - 1),
+    sigFigs: significant.length,
+    trailingZeros: significant.length - significant.replace(/0+$/, '').length,
+  };
+}
+
+function currencyRange(m: RegExpMatchArray): Claim {
+  const high = written(m[3]!, m[4]);
+  const scaled = written(m[1]!, m[2] ?? m[4]);
+  // "$18-20k" runs from 18k, but "$500-1k" starts at 500.
+  const low = scaled.value <= high.value ? scaled : written(m[1]!, m[2]);
+  return { raw: m[0], kind: 'currency', low, high };
+}
+
+// Ranges first, so neither end of "$18-20k" or "50-60%" is read again as a figure of its own.
+function readClaims(text: string): Claim[] {
+  const found: { at: number; end: number; claim: Claim }[] = [];
+  const add = (m: RegExpMatchArray, claim: Claim) => {
+    const at = m.index!;
+    const end = at + m[0].length;
+    if (found.every((f) => end <= f.at || at >= f.end)) found.push({ at, end, claim });
+  };
+  for (const re of CURRENCY_RANGES) for (const m of text.matchAll(re)) add(m, currencyRange(m));
+  for (const re of PERCENT_RANGES) {
+    for (const m of text.matchAll(re)) {
+      add(m, { raw: m[0], kind: 'percent', low: written(m[1]!), high: written(m[2]!) });
+    }
+  }
+  for (const m of text.matchAll(CURRENCY_RE)) {
+    add(m, { raw: m[0], kind: 'currency', low: written(m[1]!, m[2]) });
+  }
+  for (const m of text.matchAll(PERCENT_RE)) {
+    add(m, { raw: m[0], kind: 'percent', low: written(m[1]!) });
+  }
+  return found.sort((a, b) => a.at - b.at).map((f) => f.claim);
 }
 
 function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
@@ -194,9 +254,10 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
 
 // These stay out of the pairwise sums, since a benchmark plus a stat total was never printed.
 function addPrintedFigures(text: string, sets: AllowedSets): void {
-  for (const m of text.matchAll(CURRENCY_RE)) sets.currency.push(parseCurrency(m));
-  for (const m of text.matchAll(PERCENT_RE)) sets.percent.push(parseAmount(m[1]!));
-  for (const m of text.matchAll(RANGE_LOW_RE)) sets.percent.push(parseFloat(m[1]!));
+  for (const { kind, low, high } of readClaims(text)) {
+    sets[kind].push(low.value);
+    if (high) sets[kind].push(high.value);
+  }
 }
 
 function buildAllowedSets(stats: ComputedStat[], referenceText: string): AllowedSets {
@@ -251,6 +312,33 @@ function isAllowed(candidate: number, allowed: number[], tolerancePercent: numbe
   return false;
 }
 
+// To as many significant figures as were written, or fewer by its trailing zeros, so "$1k" takes 971.54.
+function roundsTo(a: number, w: Written): boolean {
+  const lead = 10 ** Math.floor(Math.log10(a));
+  for (let s = w.sigFigs; s >= Math.max(1, w.sigFigs - w.trailingZeros); s--) {
+    const p = lead * 10 ** (1 - s);
+    // Half up, so "$1.5M" takes 1,450,000 and "$120,000" does not take 125,000.
+    const rounded = Math.floor(a / p + 0.5 + 1e-9) * p;
+    if (Math.abs(rounded - w.value) <= p * 1e-6) return true;
+  }
+  return false;
+}
+
+function isClaimAllowed(claim: Claim, allowed: number[], tolerancePercent: number): boolean {
+  const { low, high } = claim;
+  if (!high) {
+    return (
+      isAllowed(low.value, allowed, tolerancePercent, HALF_PRINTED_UNIT[claim.kind]) ||
+      allowed.some((a) => roundsTo(a, low))
+    );
+  }
+  // Widened by half the finer end's last digit, so "$18-20k" takes 20,300.
+  const pad = Math.min(low.place, high.place) / 2;
+  const bottom = Math.min(low.value, high.value) - pad;
+  const top = Math.max(low.value, high.value) + pad;
+  return allowed.some((a) => a >= bottom && a <= top);
+}
+
 export function validateSummary(
   summary: string,
   stats: ComputedStat[],
@@ -266,19 +354,15 @@ export function validateSummary(
   const unmatched: UnmatchedNumber[] = [];
   let numbersChecked = 0;
 
-  for (const match of text.matchAll(CURRENCY_RE)) {
-    const value = parseCurrency(match);
+  for (const claim of readClaims(text)) {
     numbersChecked++;
-    if (!isAllowed(value, allowed.currency, tolerancePercent, HALF_PRINTED_UNIT.currency)) {
-      unmatched.push({ raw: match[0], value, kind: 'currency' });
-    }
-  }
-
-  for (const match of text.matchAll(PERCENT_RE)) {
-    const value = parseAmount(match[1]!);
-    numbersChecked++;
-    if (!isAllowed(value, allowed.percent, tolerancePercent, HALF_PRINTED_UNIT.percent)) {
-      unmatched.push({ raw: match[0], value, kind: 'percent' });
+    if (!isClaimAllowed(claim, allowed[claim.kind], tolerancePercent)) {
+      unmatched.push({
+        raw: claim.raw,
+        value: claim.low.value,
+        ...(claim.high && { high: claim.high.value }),
+        kind: claim.kind,
+      });
     }
   }
 

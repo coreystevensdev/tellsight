@@ -619,6 +619,191 @@ describe('validateSummary, tags in the summary', () => {
   });
 });
 
+describe('validateSummary, figures rounded the way the prompt asks', () => {
+  it.each([
+    ['$20k', 19432],
+    ['$12k', 12454],
+    ['$5k', 5476],
+    ['$1.5M', 1450000],
+    ['$100k', 96000],
+    ['$1k', 971.54],
+  ])('takes %s for %d', (figure, value) => {
+    expect(validateSummary(`About ${figure}.`, [totalStat(value)]).unmatchedNumbers).toEqual([]);
+  });
+
+  it.each([
+    ['$20k', 14000],
+    ['$20k', 9800],
+    ['$100k', 64000],
+    ['$9k', 10400],
+    ['$120,000', 125000],
+  ])('refuses %s for %d', (figure, value) => {
+    const report = validateSummary(`About ${figure}.`, [totalStat(value)]);
+
+    expect(report.unmatchedNumbers).toHaveLength(1);
+  });
+
+  it.each([
+    ['15%', 14.6],
+    ['20%', 17.6],
+    ['8%', 7.8],
+  ])('takes %s for %d percent', (figure, value) => {
+    const report = validateSummary(`Up ${figure}.`, [trend(value, 1000, 1100)]);
+
+    expect(report.unmatchedNumbers).toEqual([]);
+  });
+});
+
+describe('validateSummary, ranges', () => {
+  it.each([
+    ['$18-20k', 19000],
+    ['$18k-$20k', 19000],
+    ['$18\u2013$20k', 19000],
+    ['$1.2M-$1.5M', 1300000],
+    ['between $1.2 and $1.5 million', 1300000],
+    ['$500-1k', 700],
+  ])('reads %s as one figure', (range, value) => {
+    const report = validateSummary(`Somewhere around ${range}.`, [totalStat(value)]);
+
+    expect(report.numbersChecked).toBe(1);
+    expect(report.unmatchedNumbers).toEqual([]);
+  });
+
+  it.each(['50-60%', '50%-60%', '50% - 60%', 'between 50 and 60%', 'between 50% and 60%'])(
+    'reads %s as one figure',
+    (range) => {
+      const report = validateSummary(`Margins run ${range}.`, [trend(54, 1000, 1540)]);
+
+      expect(report.numbersChecked).toBe(1);
+      expect(report.unmatchedNumbers).toEqual([]);
+    },
+  );
+
+  it('counts a range with no allowed value inside as one unmatched figure', () => {
+    const report = validateSummary('Somewhere around $18-20k.', [totalStat(25000)]);
+
+    expect(report.unmatchedNumbers).toEqual([
+      { raw: '$18-20k', value: 18000, high: 20000, kind: 'currency' },
+    ]);
+  });
+
+  it.each([
+    ['$18-20k', 20300, 0],
+    ['$18-20k', 20600, 1],
+    ['$1.2-1.5M', 1540000, 0],
+    ['$1.2-1.5M', 1560000, 1],
+  ])('widens %s by half its finer end, so %d leaves %d unmatched', (range, value, n) => {
+    const report = validateSummary(`Around ${range}.`, [totalStat(value)]);
+
+    expect(report.unmatchedNumbers).toHaveLength(n);
+  });
+
+  it('keeps "from X to Y" as two figures, since that is a trajectory', () => {
+    const report = validateSummary('It fell from $26k to $20k.', [
+      totalStat(26410),
+      totalStat(19432),
+    ]);
+
+    expect(report.numbersChecked).toBe(2);
+    expect(report.unmatchedNumbers).toEqual([]);
+  });
+
+  it('keeps a range on one line', () => {
+    expect(figuresIn('Fees ran $18-\n20k customers later.')).toEqual([18]);
+  });
+
+  it('starts "$500-1k" at 500, not 500k', () => {
+    expect(figuresIn('Somewhere around $500-1k.')).toEqual([500]);
+  });
+
+  it('reports figures in the order the summary wrote them', () => {
+    expect(figuresIn('Fees were $5 and then $18-20k.')).toEqual([5, 18000]);
+  });
+});
+
+describe('validateSummary, summaries written the way the prompt asks', () => {
+  const forecastContext =
+    "This is a services business (under $100K/year, 1 person (solo)). The owner's top concern is cash flow management. Tailor your advice to this context.\nNo industry benchmarks available.";
+  const forecastStats = [
+    forecastStat(26410, [
+      { net: -6978, balance: 19432 },
+      { net: -6978, balance: 12454 },
+      { net: -6978, balance: 5476 },
+    ]),
+    runwayStat(26410, -6978, 3.8),
+  ];
+
+  it('passes a forecast written in round thousands', () => {
+    // v2.4-system.md asks for "somewhere around $20k" rather than "$19,432" when confidence is low.
+    const summary =
+      'Based on limited history, your balance runs from about $26k today to somewhere around $20k next month, roughly $12k the month after, and around $5k by month three.';
+
+    const report = validateSummary(summary, forecastStats, { referenceText: forecastContext });
+
+    expect(report.unmatchedNumbers).toEqual([]);
+  });
+
+  it("still flags the prompt's own example forecast copied into a summary", () => {
+    const summary = 'Balance at $58k, $41k, $23k, then into the red around month three.';
+    const report = validateSummary(summary, forecastStats, { referenceText: forecastContext });
+
+    expect(report.status).toBe('suspicious');
+  });
+
+  it('passes margins and growth rounded to whole percents', () => {
+    const referenceText = [
+      "This is a restaurant business ($100K-$500K/year, 2-5 employees). The owner's top concern is cash flow management. Tailor your advice to this context.",
+      'Average restaurant net margin: 3-9%. Full-service skews lower (3-5%), fast-casual higher (6-9%).',
+      'Food costs typically 28-35% of revenue. Labor 25-35%. Occupancy 5-10%.',
+      'Peak months: May-August (patios, tourism) and November-December (holidays). January-February typically slowest.',
+      '- Food cost percentage above 35% signals supplier or waste issues',
+      '- Labor over 35% of revenue is a red flag for overstaffing or low pricing',
+      '- Table turnover rate matters more than average check size for volume restaurants',
+    ].join('\n');
+    const stats: ComputedStat[] = [
+      {
+        statType: StatType.MarginTrend,
+        category: null,
+        value: 14.6,
+        sampleSize: 6,
+        details: {
+          recentMarginPercent: 14.6,
+          priorMarginPercent: 18.3,
+          direction: 'shrinking',
+          revenueGrowthPercent: 3.4,
+          expenseGrowthPercent: 7.8,
+        },
+      },
+      {
+        statType: StatType.YearOverYear,
+        category: null,
+        value: 41230,
+        sampleSize: 24,
+        details: {
+          currentRevenue: 41230,
+          priorRevenue: 36710,
+          currentYearLabel: '2026',
+          priorYearLabel: '2025',
+          changePercent: 12.3,
+          month: 'October',
+        },
+      },
+      {
+        statType: StatType.CategoryBreakdown,
+        category: 'Coffee',
+        value: 96400,
+        sampleSize: 300,
+        details: { percentage: 46.7, absoluteTotal: 96400, transactionCount: 300, min: 4, max: 38 },
+      },
+      trend(23.4, 2210, 2727),
+    ];
+    const summary =
+      'Your margin slipped from about 18% to 15% <stat id="margin_trend"/>, because expenses grew nearly 8% while revenue rose about 3%. Year over year you are up about 12%, and coffee is almost half of sales at 47%. Pastries grew 23%.';
+
+    expect(validateSummary(summary, stats, { referenceText }).unmatchedNumbers).toEqual([]);
+  });
+});
+
 describe('validateStatRefs', () => {
   it('returns no invalid refs when all tagged IDs match computed stat types', () => {
     const stats = [runwayStat(15000, -5000, 3), totalStat(629000)];
