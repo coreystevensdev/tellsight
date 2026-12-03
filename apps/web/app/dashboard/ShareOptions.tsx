@@ -40,6 +40,12 @@ export function ShareOptions({
   const isLinking = linkStatus === 'creating';
   const [feedback, setFeedback] = useState<ActionFeedback>('idle');
   const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const linkField = useRef<HTMLInputElement>(null);
+
+  // The clipboard refused the link, so the reader copies it by hand from here.
+  useEffect(() => {
+    linkField.current?.focus();
+  }, [uncopiedLink]);
 
   const showFeedback = useCallback((type: ActionFeedback) => {
     clearTimeout(feedbackTimer.current);
@@ -138,11 +144,17 @@ export function ShareOptions({
             Link created but clipboard unavailable, copy it from here.
           </p>
           <input
+            ref={linkField}
             type="text"
             readOnly
             value={uncopiedLink}
             aria-label="Share link"
-            onFocus={(e) => e.currentTarget.select()}
+            onFocus={(e) => {
+              const field = e.currentTarget;
+              field.select();
+              // select() alone selects nothing on iOS Safari.
+              field.setSelectionRange(0, field.value.length);
+            }}
             className="w-full rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>

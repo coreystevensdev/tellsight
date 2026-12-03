@@ -3,7 +3,10 @@ import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 
 import { ShareOptions, type ShareOptionsProps } from './ShareOptions';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 async function noop() {}
 
@@ -13,7 +16,7 @@ function renderCopyLink(
   onCopyLink: () => Promise<boolean>,
   props: Pick<ShareOptionsProps, 'linkStatus' | 'uncopiedLink'> = {},
 ) {
-  render(
+  return render(
     <ShareOptions
       status="idle"
       onGenerate={noop}
@@ -76,6 +79,27 @@ describe('ShareOptions, copy link', () => {
 
     expect(field.selectionStart).toBe(0);
     expect(field.selectionEnd).toBe(LINK.length);
+  });
+
+  it('moves focus to the link and selects it when the clipboard refuses it', () => {
+    // jsdom's select() selects the text by itself, so only a call shows the iOS path ran.
+    const setSelectionRange = vi.spyOn(HTMLInputElement.prototype, 'setSelectionRange');
+    const onCopyLink = vi.fn().mockResolvedValue(false);
+    const { rerender } = renderCopyLink(onCopyLink);
+
+    rerender(
+      <ShareOptions
+        status="idle"
+        onGenerate={noop}
+        onDownload={noop}
+        onCopy={noop}
+        onCopyLink={onCopyLink}
+        uncopiedLink={LINK}
+      />,
+    );
+
+    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveFocus();
+    expect(setSelectionRange).toHaveBeenCalledWith(0, LINK.length);
   });
 
   it('offers no field when the link reached the clipboard', () => {

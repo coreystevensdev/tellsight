@@ -60,8 +60,9 @@ export function ShareMenu({
   // move focus into panel on open, back to trigger on close
   useEffect(() => {
     if (open) {
-      const firstBtn = panelRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-      firstBtn?.focus();
+      // A link the clipboard refused sits above the buttons, so it takes focus first.
+      const first = panelRef.current?.querySelector<HTMLElement>('input, button:not(:disabled)');
+      first?.focus();
     }
   }, [open]);
 

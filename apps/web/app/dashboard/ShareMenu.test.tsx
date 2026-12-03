@@ -124,6 +124,23 @@ describe('ShareMenu', () => {
     );
   });
 
+  it('focuses a link the clipboard refused rather than the first button', () => {
+    render(
+      <ShareMenu
+        status="idle"
+        onGenerate={noop}
+        onDownload={noop}
+        onCopy={noop}
+        onCopyLink={vi.fn().mockResolvedValue(false)}
+        uncopiedLink="https://tellsight.example/share/k3y"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /share/i }));
+
+    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveFocus();
+  });
+
   it('has aria-label on all interactive elements', () => {
     render(
       <ShareMenu
