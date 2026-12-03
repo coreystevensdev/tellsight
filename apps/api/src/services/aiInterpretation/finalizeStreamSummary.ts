@@ -43,7 +43,7 @@ export async function finalizeStreamSummary({
   if (statRefReport.invalidRefs.length > 0) {
     cachedText = stripInvalidStatRefs(fullText, statRefReport.invalidRefs);
     logger.warn(
-      { orgId, datasetId, invalidRefs: statRefReport.invalidRefs, promptVersion },
+      { orgId, datasetId, invalidRefCount: statRefReport.invalidRefs.length, promptVersion },
       'AI summary referenced unknown stat IDs, stripped before cache',
     );
     trackEvent(orgId, userId, ANALYTICS_EVENTS.AI_CHART_REF_INVALID, {
@@ -59,7 +59,7 @@ export async function finalizeStreamSummary({
   if (citeReport.invalidRefs.length > 0) {
     cachedText = stripInvalidCiteRefs(cachedText, citeReport.invalidRefs);
     logger.warn(
-      { orgId, datasetId, invalidRefs: citeReport.invalidRefs, promptVersion },
+      { orgId, datasetId, invalidRefCount: citeReport.invalidRefs.length, promptVersion },
       'AI summary referenced unknown stat instance IDs, stripped before cache',
     );
     trackEvent(orgId, userId, ANALYTICS_EVENTS.AI_CITE_REF_INVALID, {
@@ -88,7 +88,7 @@ export async function finalizeStreamSummary({
         datasetId,
         status: validationReport.status,
         numbersChecked: validationReport.numbersChecked,
-        unmatched: validationReport.unmatchedNumbers,
+        unmatchedCount: validationReport.unmatchedNumbers.length,
         promptVersion,
       },
       'AI summary validation flagged unmatched numbers',
@@ -130,7 +130,7 @@ export async function finalizeStreamSummary({
     logger.info({ orgId, datasetId }, 'AI summary streamed and cached');
   } catch (cacheErr) {
     logger.warn(
-      { orgId, datasetId, err: (cacheErr as Error).message },
+      { orgId, datasetId, err: cacheErr },
       'failed to cache AI summary, stream already delivered',
     );
   }

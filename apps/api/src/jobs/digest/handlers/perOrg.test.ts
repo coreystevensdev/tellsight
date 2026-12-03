@@ -440,9 +440,33 @@ describe('cache miss path', () => {
     await handlePerOrgJob({ id: 'org-11', data: baseJobData } as never);
 
     expect(logger.warn).toHaveBeenCalledWith(
-      { orgId: 42, datasetId: 100, invalidRefs: ['ghost', 'phantom'], promptVersion: 'v1-digest' },
+      { orgId: 42, datasetId: 100, invalidRefCount: 2, promptVersion: 'v1-digest' },
       'AI summary referenced unknown stat instance IDs, stripped before cache',
     );
+  });
+
+  it('logs the count of stripped citations, not the ids the model wrote', async () => {
+    mockGetActiveDatasetId.mockResolvedValueOnce(100);
+    mockFindOrgById.mockResolvedValueOnce(baseOrg);
+    mockGetCachedDigest.mockResolvedValueOnce(undefined);
+    mockRunCurationPipeline.mockResolvedValueOnce({
+      insights: [{ stat: { statType: 'Total' } }],
+      scoredPool: [{ stat: { statType: 'Total' } }],
+    });
+    mockGenerateInterpretation.mockResolvedValueOnce(
+      '- Halvorsen Dental is 38% of revenue <cite id="100:breakdown:Halvorsen Dental:0"/>',
+    );
+    mockValidateCiteRefs.mockReturnValueOnce({ invalidRefs: ['100:breakdown:Halvorsen Dental:0'] });
+    mockStoreSummary.mockResolvedValueOnce({ id: 4 });
+    mockFindOrgRecipients.mockResolvedValueOnce([]);
+
+    await handlePerOrgJob({ id: 'org-12', data: baseJobData } as never);
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ invalidRefCount: 1 }),
+      'AI summary referenced unknown stat instance IDs, stripped before cache',
+    );
+    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('Halvorsen');
   });
 });
 

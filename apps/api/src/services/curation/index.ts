@@ -166,7 +166,7 @@ export async function runFullPipeline(
     : content;
   if (refReport.invalidRefs.length > 0) {
     logger.warn(
-      { orgId, datasetId, invalidRefs: refReport.invalidRefs, promptVersion: metadata.promptVersion },
+      { orgId, datasetId, invalidRefCount: refReport.invalidRefs.length, promptVersion: metadata.promptVersion },
       'AI summary referenced unknown stat IDs, stripped before cache',
     );
   }
@@ -185,7 +185,7 @@ export async function runFullPipeline(
     : chartRefsStripped;
   if (citeReport.invalidRefs.length > 0) {
     logger.warn(
-      { orgId, datasetId, invalidRefs: citeReport.invalidRefs, promptVersion: metadata.promptVersion },
+      { orgId, datasetId, invalidRefCount: citeReport.invalidRefs.length, promptVersion: metadata.promptVersion },
       'AI summary referenced unknown stat instance IDs, stripped before cache',
     );
   }
@@ -202,7 +202,8 @@ export async function runFullPipeline(
         orgId,
         datasetId,
         status: report.status,
-        unmatched: report.unmatchedNumbers,
+        numbersChecked: report.numbersChecked,
+        unmatchedCount: report.unmatchedNumbers.length,
         promptVersion: metadata.promptVersion,
       },
       'AI summary validation flagged unmatched numbers',

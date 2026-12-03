@@ -135,10 +135,20 @@ function isFindingKind(value: string): value is FindingKind {
 }
 
 // Tool-calling models commonly emit `null` for an optional field they chose
-// to skip, even though the schema only ever asked for a string. Truncated to
-// keep raw model output out of logs at any real length.
+// to skip, even though the schema only ever asked for a string. Field names and
+// types say which one it was; the values are the model's prose about the
+// tenant's data and stay out of the log.
+function typeOf(value: unknown): string {
+  if (value === null) return 'null';
+  return Array.isArray(value) ? 'array' : typeof value;
+}
+
 function logRejectedInput(input: unknown, msg: string): void {
-  logger.warn({ input: JSON.stringify(input).slice(0, 200) }, msg);
+  const fieldTypes =
+    typeof input === 'object' && input !== null
+      ? Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeOf(value)]))
+      : undefined;
+  logger.warn({ inputType: typeOf(input), fieldTypes }, msg);
 }
 
 // call.input is unknown, the SDK doesn't validate tool-input shape against
@@ -242,7 +252,7 @@ export async function generateProposals(
   for (const proposal of rankProposals(proposals)) {
     if (seenDedupKeys.has(proposal.dedupKey)) {
       logger.info(
-        { dedupKey: proposal.dedupKey },
+        { kind: proposal.kind },
         'agent proposal dropped: duplicate within batch',
       );
       continue;
@@ -265,7 +275,7 @@ export async function generateProposals(
       // a no-op. A proposal that cites two SKIPS the check and is therefore
       // kept, so the dropped population is the one place the case cannot
       // appear: counting it there found 0 of 68 and answered nothing (DW-263).
-      keptEvidence: capped.map((p) => p.evidence),
+      keptEvidence: capped.map((p) => p.evidence.map((id) => statsById.get(id)!.statType)),
     },
     'agent proposal generation complete',
   );

@@ -12,7 +12,7 @@ import {
   isSquareConfigured,
   isXeroConfigured,
 } from './config.js';
-import { logger } from './lib/logger.js';
+import { logger, logSerializers } from './lib/logger.js';
 import { correlationId } from './middleware/correlationId.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { rateLimitPublic } from './middleware/rateLimiter.js';
@@ -134,6 +134,8 @@ app.use(cookieParser());
 app.use(
   pinoHttp({
     logger,
+    // pino-http installs the stock err serializer over the logger's own otherwise.
+    serializers: logSerializers,
     autoLogging: {
       ignore: (req) => (req.url?.startsWith('/health') || req.url === '/metrics') ?? false,
     },
