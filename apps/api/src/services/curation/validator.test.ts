@@ -527,12 +527,19 @@ describe('validateSummary, BreakEven coverage', () => {
 
   it('flags a fabricated breakEvenRevenue far from any allowed value', () => {
     const stats = [breakEvenStat(75_000, 15_000, 50_000, 20)];
-    // LLM invents $120k break-even, not in allowed set, not pairwise.
-    const summary = 'Your break-even target is about $120,000/mo.';
+    // LLM invents $140k break-even, not in allowed set, and no pairwise sum rounds to it.
+    const summary = 'Your break-even target is about $140,000/mo.';
 
     const report = validateSummary(summary, stats);
     expect(report.status).not.toBe('clean');
     expect(report.unmatchedNumbers.length).toBeGreaterThan(0);
+  });
+
+  it('takes $120,000 because 75,000 + 50,000 lands on a tie, which reads either way', () => {
+    const stats = [breakEvenStat(75_000, 15_000, 50_000, 20)];
+    const summary = 'Your break-even target is about $120,000/mo.';
+
+    expect(validateSummary(summary, stats).status).toBe('clean');
   });
 
   it('does NOT flag a gap value that matches breakEvenRevenue - currentMonthlyRevenue (pairwise tolerance)', () => {
@@ -745,11 +752,32 @@ describe('validateSummary, figures rounded the way the prompt asks', () => {
     ['$20k', 9800],
     ['$100k', 64000],
     ['$9k', 10400],
-    ['$120,000', 125000],
+    ['$120,000', 125001],
   ])('refuses %s for %d', (figure, value) => {
     const report = validateSummary(`About ${figure}.`, [totalStat(value)]);
 
     expect(report.unmatchedNumbers).toHaveLength(1);
+  });
+
+  it.each([
+    ['$12k', 12500],
+    ['$13k', 12500],
+    ['$120,000', 125000],
+    ['$130,000', 125000],
+  ])('takes %s for %d, either way from an exact tie', (figure, value) => {
+    expect(validateSummary(`About ${figure}.`, [totalStat(value)]).unmatchedNumbers).toEqual([]);
+  });
+
+  it.each([
+    ['14%', 14.5],
+    ['15%', 14.5],
+  ])('takes %s for %d percent, either way from an exact tie', (figure, value) => {
+    expect(validateSummary(`Up ${figure}.`, [trend(value, 1000, 1145)]).unmatchedNumbers).toEqual([]);
+  });
+
+  // The prompt prints 14.46 as "14.5%", and a reader can round that on to 15.
+  it('takes a whole percent rounded from the tenth the prompt printed', () => {
+    expect(validateSummary('Up about 15%.', [trend(14.46, 1000, 1144.6)]).unmatchedNumbers).toEqual([]);
   });
 
   it.each([
@@ -769,6 +797,157 @@ describe('validateSummary, figures rounded the way the prompt asks', () => {
     const report = validateSummary(`About ${figure}.`, [stat]);
 
     expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual([figure]);
+  });
+});
+
+describe('validateSummary, figures worked out from one stat', () => {
+  const margins = (recent: number, prior: number): ComputedStat => ({
+    statType: StatType.MarginTrend,
+    category: null,
+    value: recent,
+    sampleSize: 6,
+    details: {
+      recentMarginPercent: recent,
+      priorMarginPercent: prior,
+      direction: recent < prior ? 'shrinking' : 'expanding',
+      revenueGrowthPercent: 3.1,
+      expenseGrowthPercent: 8.7,
+    },
+  });
+  const concentration = (share: number): ComputedStat => ({
+    statType: StatType.CustomerConcentration,
+    category: null,
+    value: share,
+    sampleSize: 12,
+    details: {
+      topCustomer: 'Harbor Co',
+      topCustomerRevenue: share * 1000,
+      sharePercent: share,
+      totalRevenue: 100_000,
+      attributedRevenue: 100_000,
+      unattributedRevenue: 0,
+      customerCount: 4,
+      monthsCovered: 12,
+    },
+  });
+  const taxAt = (ratePercent: number): ComputedStat => ({
+    statType: StatType.TaxSetAside,
+    category: null,
+    value: 4500,
+    sampleSize: 12,
+    details: {
+      netProfit: 18000,
+      ratePercent,
+      setAside: 4500,
+      monthsCovered: 12,
+      revenue: 60000,
+      expenses: 42000,
+    },
+  });
+  const yearOverYear = (current: number, prior: number): ComputedStat => ({
+    statType: StatType.YearOverYear,
+    category: 'Revenue',
+    value: current,
+    sampleSize: null,
+    details: {
+      currentRevenue: current,
+      priorRevenue: prior,
+      currentYearLabel: '2026',
+      priorYearLabel: '2025',
+      changePercent: Math.round(((current - prior) / prior) * 1000) / 10,
+      month: 'Oct',
+    },
+  });
+  const againstPlan = (actual: number, planned: number): ComputedStat => ({
+    statType: StatType.CategoryVariance,
+    category: 'Payroll',
+    value: actual - planned,
+    sampleSize: 1,
+    details: {
+      plannedMonthly: planned,
+      actualMonthly: actual,
+      variance: actual - planned,
+      variancePercent: Math.round(((actual - planned) / planned) * 1000) / 10,
+      monthLabel: '2026-10',
+      direction: actual > planned ? 'over' : 'under',
+    },
+  });
+
+  it.each([
+    ['a category share', breakdown(74000, 34.2, 74000), 'the other 65.8%'],
+    ['the top customer share', concentration(52.5), 'everyone else 47.5%'],
+    ['a margin', margins(14.6, 18.9), 'costs taking 85.4%'],
+    ['the prior margin', margins(14.6, 18.9), 'costs taking 81.1% a year ago'],
+    ['the break-even margin', breakEvenStat(75_000, 15_000, 50_000, 20), 'costs taking 80%'],
+    ['the tax rate', taxAt(25), 'the other 75% to keep'],
+  ])('accepts the rest of %s', (_, stat, phrase) => {
+    expect(validateSummary(`That leaves ${phrase}.`, [stat]).unmatchedNumbers).toEqual([]);
+  });
+
+  it('takes the rest of a share only, not of a growth rate', () => {
+    const report = validateSummary('Everything else made up the other 76%.', [trend(24, 12200, 15128)]);
+
+    expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual(['76%']);
+  });
+
+  it.each([
+    ['break-even, against current revenue', breakEvenStat(31000, 6820, 18300, 22), '69%'],
+    ['break-even, against itself', breakEvenStat(31000, 6820, 18300, 22), '41%'],
+    ['the prior margin', margins(14.6, 18.9), '23%'],
+    ['the recent margin', margins(14.6, 18.9), '29%'],
+    ['this year, against the year before', yearOverYear(41230, 36710), '11%'],
+    ['the spend, against the plan', againstPlan(7200, 6000), '17%'],
+    ['the trend, against where it ended', trend(24, 12200, 15128), '19%'],
+    [
+      'the forecast, from start to end',
+      forecastStat(26410, [
+        { net: -6978, balance: 19432 },
+        { net: -6978, balance: 5476 },
+      ]),
+      '79%',
+    ],
+  ])('accepts the change between a stat\'s own pair of figures: %s', (_, stat, figure) => {
+    expect(validateSummary(`That is about ${figure}.`, [stat]).unmatchedNumbers).toEqual([]);
+  });
+
+  it('works no change out across zero, as the prompt gives none', () => {
+    const forecast = forecastStat(
+      26410,
+      [
+        { net: -15705, balance: 10705 },
+        { net: -15705, balance: -5000 },
+      ],
+      2,
+    );
+    const report = validateSummary('The balance falls 119% by September.', [forecast]);
+
+    expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual(['119%']);
+  });
+
+  it('takes a balance that runs down to zero as a 100% fall', () => {
+    const forecast = forecastStat(
+      26410,
+      [
+        { net: -13205, balance: 13205 },
+        { net: -13205, balance: 0 },
+      ],
+      2,
+    );
+
+    const report = validateSummary('The balance falls 100% by September.', [forecast]);
+
+    expect(report.unmatchedNumbers).toEqual([]);
+  });
+
+  it('works a change out within one stat, never between two', () => {
+    const stats = [yearOverYear(41230, 36710), breakEvenStat(31000, 6820, 18300, 22)];
+    // 41,230 and 31,000 are 33% apart one way and 25% the other, but they belong to different stats.
+    const report = validateSummary(
+      'Revenue sits 33% above break-even, which sits 25% below it.',
+      stats,
+    );
+
+    expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual(['33%', '25%']);
   });
 });
 

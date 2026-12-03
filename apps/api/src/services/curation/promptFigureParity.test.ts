@@ -143,6 +143,64 @@ function roundedForms(printed: string): string[] {
   return forms;
 }
 
+const bothWays = (x: number) => (x % 1 === 0.5 ? [Math.floor(x), Math.ceil(x)] : []);
+
+// Both neighbours wherever one of roundedForms' roundings lands exactly on a half.
+function tieForms(printed: string): string[] {
+  const forms: string[] = [];
+  for (const m of printed.matchAll(/\$([\d,]+(?:\.\d+)?)/g)) {
+    const v = parseFloat(m[1]!.replace(/,/g, ''));
+    if (v < 1) continue;
+    const lead = 10 ** Math.floor(Math.log10(v));
+    for (const n of bothWays(v / lead)) forms.push(`$${(n * lead).toLocaleString('en-US')}`);
+    if (v >= 1000) for (const n of bothWays(v / 1000)) forms.push(`$${n}k`);
+  }
+  for (const m of printed.matchAll(/(\d+(?:\.\d+)?)%/g)) {
+    const v = parseFloat(m[1]!);
+    if (v < 1) continue;
+    const lead = 10 ** Math.floor(Math.log10(v));
+    for (const n of bothWays(v / lead)) forms.push(`${n * lead}%`);
+    for (const n of bothWays(v)) forms.push(`${n}%`);
+  }
+  return forms;
+}
+
+// A percent worked out from printed figures, to a tenth or a whole percent.
+function percentForms(x: number): string[] {
+  const forms = [`${x.toFixed(1)}%`];
+  if (x >= 1) forms.push(...[Math.round(x), ...bothWays(x)].map((n) => `${n}%`));
+  return [...new Set(forms)];
+}
+
+const signedFigures = (printed: string, re: RegExp) =>
+  [...printed.matchAll(re)].map((m) => Number(m[2]!.replace(/,/g, '')) * (m[1] ? -1 : 1));
+
+// What a line printed as a share of a whole, and the pairs a change runs between, by position.
+function sharesAndPairs(type: StatType, printed: string): { shares: number[]; pairs: number[][] } {
+  const d = signedFigures(printed, /(-?)\$([\d,]+(?:\.\d+)?)/g);
+  const p = signedFigures(printed, /(-?)(\d+(?:\.\d+)?)%/g);
+  switch (type) {
+    case StatType.CategoryBreakdown:
+    case StatType.CustomerConcentration:
+    case StatType.TaxSetAside:
+      return { shares: p.slice(0, 1), pairs: [] };
+    case StatType.BreakEven:
+      return { shares: p.slice(0, 1), pairs: [d.slice(0, 2)] };
+    case StatType.MarginTrend:
+      return { shares: p.slice(0, 2), pairs: [p.slice(0, 2)] };
+    case StatType.Trend:
+    case StatType.YearOverYear:
+    case StatType.CategoryVariance:
+      return { shares: [], pairs: [d.slice(0, 2)] };
+    case StatType.CashForecast:
+      return { shares: [], pairs: [[d[0]!, d.at(-1)!]] };
+    default:
+      return { shares: [], pairs: [] };
+  }
+}
+
+const everyPrompt = () => [streamContext(), allStatsContext(cafeRows()), allStatsContext(cafeRows(true))];
+
 describe('figures assemblePrompt prints', () => {
   it('pass validateSummary against the stat that printed them, for every stat type', () => {
     const covered = new Set<string>();
@@ -175,6 +233,103 @@ describe('figures assemblePrompt prints', () => {
     }
 
     expect(checked).toBeGreaterThan(0);
+    expect(refused).toEqual([]);
+  });
+
+  it('pass rounded either way where a printed figure sits exactly on a tie', () => {
+    const checked: string[] = [];
+    const refused: string[] = [];
+    for (const ctx of everyPrompt()) {
+      const statsById = new Map(ctx.promptedStats.map((s) => [statInstanceId(s, DATASET_ID), s]));
+      for (const { id, printed } of statLines(ctx)) {
+        const stat = statsById.get(id)!;
+        for (const form of tieForms(printed)) {
+          checked.push(form);
+          if (validateSummary(`That came to ${form}.`, [stat]).unmatchedNumbers.length > 0) {
+            refused.push(`${stat.statType}: ${form}`);
+          }
+        }
+      }
+    }
+
+    // $650, $1,500, 8.5%, 15.0%, 25%, 35.0% and 52.5% each sit on one.
+    expect(new Set(checked)).toEqual(
+      new Set(['$600', '$700', '$1,000', '$2,000', '$1k', '$2k', '8%', '9%', '10%', '20%', '30%', '40%', '52%', '53%']),
+    );
+    expect(refused).toEqual([]);
+  });
+
+  it('pass as the rest of each share or margin a line printed', () => {
+    const covered = new Set<string>();
+    const refused: string[] = [];
+    for (const ctx of everyPrompt()) {
+      const statsById = new Map(ctx.promptedStats.map((s) => [statInstanceId(s, DATASET_ID), s]));
+      for (const { id, printed } of statLines(ctx)) {
+        const stat = statsById.get(id)!;
+        for (const share of sharesAndPairs(stat.statType, printed).shares) {
+          covered.add(stat.statType);
+          for (const form of percentForms(100 - share)) {
+            if (validateSummary(`The rest came to ${form}.`, [stat]).unmatchedNumbers.length > 0) {
+              refused.push(`${stat.statType}: ${form} from ${share}%`);
+            }
+          }
+        }
+      }
+    }
+
+    expect([...covered].sort()).toEqual(
+      [
+        StatType.BreakEven,
+        StatType.CategoryBreakdown,
+        StatType.CustomerConcentration,
+        StatType.MarginTrend,
+        StatType.TaxSetAside,
+      ].sort(),
+    );
+    expect(refused).toEqual([]);
+  });
+
+  it('pass as the change between a pair one line printed, against either end', () => {
+    const covered = new Set<string>();
+    const coarse = new Set<string>();
+    const refused: string[] = [];
+    for (const ctx of everyPrompt()) {
+      const statsById = new Map(ctx.promptedStats.map((s) => [statInstanceId(s, DATASET_ID), s]));
+      for (const { id, printed } of statLines(ctx)) {
+        const stat = statsById.get(id)!;
+        for (const [a, b] of sharesAndPairs(stat.statType, printed).pairs) {
+          // The prompt gives no percentage across zero.
+          if (a! * b! < 0) continue;
+          // Under $25 a whole dollar is more than the 2% tolerance, so the rounded ends give another change.
+          if (stat.statType !== StatType.MarginTrend && Math.min(Math.abs(a!), Math.abs(b!)) < 25) {
+            coarse.add(`${stat.statType}: ${stat.category}`);
+            continue;
+          }
+          covered.add(stat.statType);
+          for (const base of [a!, b!]) {
+            const change = (Math.abs(a! - b!) / Math.abs(base)) * 100;
+            if (change === 0) continue;
+            for (const form of percentForms(change)) {
+              if (validateSummary(`That is ${form}.`, [stat]).unmatchedNumbers.length > 0) {
+                refused.push(`${stat.statType}: ${form} between ${a} and ${b}`);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    expect([...covered].sort()).toEqual(
+      [
+        StatType.BreakEven,
+        StatType.CashForecast,
+        StatType.CategoryVariance,
+        StatType.MarginTrend,
+        StatType.Trend,
+        StatType.YearOverYear,
+      ].sort(),
+    );
+    expect([...coarse]).toEqual(['trend: Bank Fees']);
     expect(refused).toEqual([]);
   });
 

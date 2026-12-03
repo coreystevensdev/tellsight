@@ -165,6 +165,14 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
   const addC = (n: number) => sets.currency.push(Math.abs(n));
   // Same for PERCENT_RE, which starts at the digit, and a margin can be negative.
   const addP = (n: number) => sets.percent.push(Math.abs(n));
+  // The rest of a share, as in "the other 65.8%".
+  const addRest = (share: number) => addP(100 - share);
+  // The gap as a percent of either end, where $500 to $0 is a 100% fall and $500 to -$500 has none.
+  const addChange = (a: number, b: number) => {
+    if (a * b < 0) return;
+    if (a) addP(((a - b) / a) * 100);
+    if (b) addP(((a - b) / b) * 100);
+  };
 
   switch (stat.statType) {
     case StatType.Total:
@@ -180,6 +188,7 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
       addC(stat.details.firstValue);
       addC(stat.details.lastValue);
       addP(stat.details.growthPercent);
+      addChange(stat.details.firstValue, stat.details.lastValue);
       return;
     case StatType.Anomaly:
       addC(stat.value);
@@ -193,17 +202,22 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
       addC(stat.details.min);
       addC(stat.details.max);
       addP(stat.details.percentage);
+      addRest(stat.details.percentage);
       return;
     case StatType.YearOverYear:
       addC(stat.details.currentRevenue);
       addC(stat.details.priorRevenue);
       addP(stat.details.changePercent);
+      addChange(stat.details.currentRevenue, stat.details.priorRevenue);
       return;
     case StatType.MarginTrend:
       addP(stat.details.recentMarginPercent);
       addP(stat.details.priorMarginPercent);
       addP(stat.details.revenueGrowthPercent);
       addP(stat.details.expenseGrowthPercent);
+      addRest(stat.details.recentMarginPercent);
+      addRest(stat.details.priorMarginPercent);
+      addChange(stat.details.recentMarginPercent, stat.details.priorMarginPercent);
       return;
     case StatType.SeasonalProjection:
       addC(stat.details.projectedAmount);
@@ -237,8 +251,10 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
       addC(stat.details.currentMonthlyRevenue);
       // Printed on the break-even line, and MarginTrend can lose its prompt slot to topN.
       addP(stat.details.marginPercent);
+      addRest(stat.details.marginPercent);
+      addChange(stat.details.currentMonthlyRevenue, stat.details.breakEvenRevenue);
       return;
-    case StatType.CashForecast:
+    case StatType.CashForecast: {
       // startingBalance and each projected balance anchor the chart's prose
       // rendering. projectedNet covers prose like "burning about $10k/mo".'
       addC(stat.details.startingBalance);
@@ -246,24 +262,30 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
         addC(pm.projectedBalance);
         addC(pm.projectedNet);
       }
+      const end = stat.details.projectedMonths.at(-1);
+      if (end) addChange(stat.details.startingBalance, end.projectedBalance);
       // Deliberately NOT pushed: slope, intercept (regression coefficients the
       // LLM should not quote, a fabricated slope is a real hallucination).
       return;
+    }
     case StatType.CategoryVariance:
       // |actual - planned| comes from the pairwise loop below.
       addC(stat.details.plannedMonthly);
       addC(stat.details.actualMonthly);
       addP(stat.details.variancePercent);
+      addChange(stat.details.actualMonthly, stat.details.plannedMonthly);
       return;
     case StatType.CustomerConcentration:
       // Not stat.value, which holds the share rather than a dollar figure.
       addP(stat.details.sharePercent);
+      addRest(stat.details.sharePercent);
       addC(stat.details.topCustomerRevenue);
       addC(stat.details.totalRevenue);
       if (stat.details.unattributedRevenue > 0) addC(stat.details.unattributedRevenue);
       return;
     case StatType.TaxSetAside:
       addP(stat.details.ratePercent);
+      addRest(stat.details.ratePercent);
       addC(stat.details.setAside);
       addC(stat.details.netProfit);
       addC(stat.details.revenue);
@@ -333,9 +355,11 @@ function buildAllowedSets(stats: ComputedStat[], referenceText: string): Allowed
   }
   addPrintedFigures(referenceText, printed);
 
+  // The prompt prints a percent to a tenth, so "14.5%" from 14.46 may go on to round to "15%".
+  const tenths = sets.percent.map((p) => Number(p.toFixed(1)));
   return {
     currency: [...new Set([...derived, ...printed.currency])],
-    percent: [...new Set([...sets.percent, ...printed.percent])],
+    percent: [...new Set([...sets.percent, ...tenths, ...printed.percent])],
   };
 }
 
@@ -354,9 +378,11 @@ function roundsTo(a: number, w: Written): boolean {
   const lead = 10 ** Math.floor(Math.log10(a));
   for (let s = w.sigFigs; s >= Math.max(1, w.sigFigs - w.trailingZeros); s--) {
     const p = lead * 10 ** (1 - s);
-    // Half up, so "$1.5M" takes 1,450,000 and "$120,000" does not take 125,000.
-    const rounded = Math.floor(a / p + 0.5 + 1e-9) * p;
-    if (Math.abs(rounded - w.value) <= p * 1e-6) return true;
+    const x = a / p;
+    // Either neighbour of an exact tie, so 14.5 takes "14%" as well as "15%".
+    for (const r of [Math.floor(x + 0.5 + 1e-9), Math.ceil(x - 0.5 - 1e-9)]) {
+      if (Math.abs(r * p - w.value) <= p * 1e-6) return true;
+    }
   }
   return false;
 }
