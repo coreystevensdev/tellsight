@@ -15,7 +15,8 @@ export interface ShareOptionsProps {
   // Resolves true only once the link is on the clipboard.
   onCopyLink?: () => Promise<boolean>;
   linkStatus?: LinkStatus;
-  linkClipboardFailed?: boolean;
+  // Set only when the link was created and the clipboard refused it.
+  uncopiedLink?: string | null;
   onExportPdf?: () => Promise<void>;
   pdfStatus?: PdfStatus;
 }
@@ -31,7 +32,7 @@ export function ShareOptions({
   onGenerate,
   onCopyLink,
   linkStatus = 'idle',
-  linkClipboardFailed = false,
+  uncopiedLink = null,
   onExportPdf,
   pdfStatus = 'idle',
 }: ShareOptionsProps) {
@@ -127,13 +128,23 @@ export function ShareOptions({
       )}
       {linkStatus === 'no_summary' && (
         <p className="px-3 py-2 text-xs text-warning" role="status" aria-live="polite">
-          This summary is out of date or was not saved, so it cannot be shared.
+          This summary is out of date or was not saved, so it cannot be shared as a link.
         </p>
       )}
-      {linkClipboardFailed && (
-        <p className="px-3 py-2 text-xs text-warning" role="status" aria-live="polite">
-          Link created but clipboard unavailable, copy from the URL bar.
-        </p>
+      {uncopiedLink && (
+        <div className="flex flex-col gap-1.5 px-3 py-2">
+          <p className="text-xs text-warning" role="status" aria-live="polite">
+            Link created but clipboard unavailable, copy it from here.
+          </p>
+          <input
+            type="text"
+            readOnly
+            value={uncopiedLink}
+            aria-label="Share link"
+            onFocus={(e) => e.currentTarget.select()}
+            className="w-full rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
       )}
       {feedback !== 'idle' && (
         <p

@@ -40,7 +40,7 @@ interface AiSummaryCardProps {
   shareState?: ShareStatus;
   onShareCopyLink?: () => Promise<boolean>;
   shareLinkStatus?: LinkStatus;
-  shareLinkClipboardFailed?: boolean;
+  uncopiedShareLink?: string | null;
   onExportPdf?: () => Promise<void>;
   pdfStatus?: 'idle' | 'generating' | 'done' | 'error';
   cashHistory?: CashBalancePoint[];
@@ -74,7 +74,7 @@ export function AiSummaryCard({
   shareState,
   onShareCopyLink,
   shareLinkStatus,
-  shareLinkClipboardFailed,
+  uncopiedShareLink,
   onExportPdf,
   pdfStatus,
   cashHistory,
@@ -160,7 +160,7 @@ export function AiSummaryCard({
       shareState={shareState}
       onShareCopyLink={onShareCopyLink}
       shareLinkStatus={shareLinkStatus}
-      shareLinkClipboardFailed={shareLinkClipboardFailed}
+      uncopiedShareLink={uncopiedShareLink}
       onExportPdf={onExportPdf}
       pdfStatus={pdfStatus}
     />

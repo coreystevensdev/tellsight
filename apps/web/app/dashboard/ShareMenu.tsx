@@ -22,7 +22,7 @@ interface ShareMenuProps {
   onCopy: ShareOptionsProps['onCopy'];
   onCopyLink?: ShareOptionsProps['onCopyLink'];
   linkStatus?: ShareOptionsProps['linkStatus'];
-  linkClipboardFailed?: ShareOptionsProps['linkClipboardFailed'];
+  uncopiedLink?: ShareOptionsProps['uncopiedLink'];
   onExportPdf?: ShareOptionsProps['onExportPdf'];
   pdfStatus?: ShareOptionsProps['pdfStatus'];
   className?: string;
@@ -35,7 +35,7 @@ export function ShareMenu({
   onCopy,
   onCopyLink,
   linkStatus,
-  linkClipboardFailed,
+  uncopiedLink,
   onExportPdf,
   pdfStatus,
   className,
@@ -100,7 +100,7 @@ export function ShareMenu({
             onCopy={onCopy}
             onCopyLink={onCopyLink}
             linkStatus={linkStatus}
-            linkClipboardFailed={linkClipboardFailed}
+            uncopiedLink={uncopiedLink}
             onExportPdf={onExportPdf}
             pdfStatus={pdfStatus}
           />
@@ -118,7 +118,7 @@ interface ShareFabProps {
   onCopy: () => Promise<void>;
   onCopyLink?: () => Promise<boolean>;
   linkStatus?: LinkStatus;
-  linkClipboardFailed?: boolean;
+  uncopiedLink?: string | null;
   onExportPdf?: () => Promise<void>;
   pdfStatus?: PdfStatus;
 }
@@ -131,7 +131,7 @@ export function ShareFab({
   onCopy,
   onCopyLink,
   linkStatus,
-  linkClipboardFailed,
+  uncopiedLink,
   onExportPdf,
   pdfStatus,
 }: ShareFabProps) {
@@ -161,7 +161,7 @@ export function ShareFab({
             onCopy={onCopy}
             onCopyLink={onCopyLink}
             linkStatus={linkStatus}
-            linkClipboardFailed={linkClipboardFailed}
+            uncopiedLink={uncopiedLink}
             onExportPdf={onExportPdf}
             pdfStatus={pdfStatus}
           />

@@ -108,11 +108,12 @@ vi.mock('./FilterBar', () => ({
 }));
 
 vi.mock('./AiSummaryCard', () => ({
-  AiSummaryCard: ({ datasetId, cachedContent, cachedStaleAt, className }: { datasetId: number | null; cachedContent?: string; cachedStaleAt?: string | null; className?: string }) => (
+  AiSummaryCard: ({ datasetId, cachedContent, cachedStaleAt, uncopiedShareLink, className }: { datasetId: number | null; cachedContent?: string; cachedStaleAt?: string | null; uncopiedShareLink?: string | null; className?: string }) => (
     <div
       data-testid="ai-summary-card"
       data-dataset-id={datasetId}
       data-cached-stale-at={cachedStaleAt ?? ''}
+      data-uncopied-share-link={uncopiedShareLink ?? ''}
       className={className}
     >
       {cachedContent ?? 'AI Summary'}
@@ -131,7 +132,9 @@ vi.mock('./TransparencyPanel', () => ({
 }));
 
 vi.mock('./ShareMenu', () => ({
-  ShareFab: () => <div data-testid="share-fab" />,
+  ShareFab: ({ uncopiedLink }: { uncopiedLink?: string | null }) => (
+    <div data-testid="share-fab" data-uncopied-link={uncopiedLink ?? ''} />
+  ),
 }));
 
 vi.mock('@/lib/hooks/useShareInsight', () => ({
@@ -169,10 +172,12 @@ vi.mock('sonner', () => ({
   Toaster: () => null,
 }));
 
+const idleShareLink = { status: 'idle', shareUrl: null as string | null, clipboardFailed: false };
+let mockShareLink = idleShareLink;
 vi.mock('@/lib/hooks/useCreateShareLink', () => ({
   useCreateShareLink: () => ({
-    status: 'idle',
-    clipboardFailed: false,
+    ...mockShareLink,
+    errorMsg: null,
     createLink: vi.fn(),
   }),
 }));
@@ -245,6 +250,7 @@ afterEach(() => {
   shouldThrow = false;
   mockIsMobile = false;
   mockTier = 'free';
+  mockShareLink = idleShareLink;
   mockSearchParams = new URLSearchParams();
   mockSwrReturn = { data: undefined as unknown, isLoading: false, mutate: mockMutate };
   mockSwrByKey = {};
@@ -294,6 +300,32 @@ describe('DashboardShell', () => {
     const card = screen.getByTestId('ai-summary-card');
     expect(card).toHaveTextContent('Acme Corp had a strong month.');
     expect(card).toHaveAttribute('data-cached-stale-at', '2026-11-26T00:00:00.000Z');
+  });
+
+  it('hands a link the clipboard refused to both share surfaces', () => {
+    const shareUrl = 'https://tellsight.example/share/k3y';
+    mockShareLink = { status: 'done', shareUrl, clipboardFailed: true };
+
+    render(<DashboardShell initialData={fullData} />);
+
+    expect(screen.getByTestId('ai-summary-card')).toHaveAttribute(
+      'data-uncopied-share-link',
+      shareUrl,
+    );
+    expect(screen.getByTestId('share-fab')).toHaveAttribute('data-uncopied-link', shareUrl);
+  });
+
+  it('offers no link to copy by hand once the clipboard took it', () => {
+    mockShareLink = {
+      status: 'done',
+      shareUrl: 'https://tellsight.example/share/k3y',
+      clipboardFailed: false,
+    };
+
+    render(<DashboardShell initialData={fullData} />);
+
+    expect(screen.getByTestId('ai-summary-card')).toHaveAttribute('data-uncopied-share-link', '');
+    expect(screen.getByTestId('share-fab')).toHaveAttribute('data-uncopied-link', '');
   });
 
   it('passes demoState to DemoModeBanner', () => {

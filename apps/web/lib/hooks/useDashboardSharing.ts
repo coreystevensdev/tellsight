@@ -16,11 +16,7 @@ export function useDashboardSharing(
     downloadPng,
     copyToClipboard,
   } = useShareInsight(captureRef);
-  const {
-    status: linkStatus,
-    clipboardFailed: linkClipboardFailed,
-    createLink,
-  } = useCreateShareLink();
+  const { status: linkStatus, shareUrl, clipboardFailed, createLink } = useCreateShareLink();
   const { status: pdfStatus, exportPdf } = useExportPdf(captureRef);
 
   const copyLink = useCallback(async () => {
@@ -35,7 +31,7 @@ export function useDashboardSharing(
     copyToClipboard,
     copyLink,
     linkStatus,
-    linkClipboardFailed,
+    uncopiedLink: clipboardFailed ? shareUrl : null,
     exportPdf,
     pdfStatus,
   };

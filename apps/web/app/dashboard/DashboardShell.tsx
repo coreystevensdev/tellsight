@@ -122,7 +122,7 @@ export function DashboardShell({
     copyToClipboard,
     copyLink,
     linkStatus,
-    linkClipboardFailed,
+    uncopiedLink,
     exportPdf,
     pdfStatus,
   } = sharing;
@@ -338,7 +338,7 @@ export function DashboardShell({
           onCopy={copyToClipboard}
           onCopyLink={copyLink}
           linkStatus={linkStatus}
-          linkClipboardFailed={linkClipboardFailed}
+          uncopiedLink={uncopiedLink}
           onExportPdf={exportPdf}
           pdfStatus={pdfStatus}
         />

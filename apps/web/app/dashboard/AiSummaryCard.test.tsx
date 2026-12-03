@@ -345,6 +345,27 @@ describe('AiSummaryCard', () => {
     expect(screen.queryByText('Unlock full analysis')).toBeNull();
   });
 
+  it('passes a link the clipboard refused down to the share menu', () => {
+    mockUseAiStream.mockReturnValue(defaultHookReturn());
+    const link = 'https://tellsight.example/share/k3y';
+
+    render(
+      <AiSummaryCard
+        datasetId={42}
+        cachedContent="Revenue held up this month."
+        tier="pro"
+        onShare={async () => {}}
+        onShareDownload={() => {}}
+        onShareCopy={async () => {}}
+        onShareCopyLink={async () => false}
+        uncopiedShareLink={link}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+
+    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveValue(link);
+  });
+
   // -- accessibility --
 
   it('has correct accessibility attributes during streaming', () => {

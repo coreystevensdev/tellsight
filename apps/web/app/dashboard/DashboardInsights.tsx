@@ -93,7 +93,7 @@ export function DashboardInsights({
       shareState={sharing.shareStatus}
       onShareCopyLink={sharing.copyLink}
       shareLinkStatus={sharing.linkStatus}
-      shareLinkClipboardFailed={sharing.linkClipboardFailed}
+      uncopiedShareLink={sharing.uncopiedLink}
       onExportPdf={sharing.exportPdf}
       pdfStatus={sharing.pdfStatus}
       cashHistory={cashHistory}

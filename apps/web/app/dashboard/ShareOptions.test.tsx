@@ -1,13 +1,18 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 
-import { ShareOptions, type LinkStatus } from './ShareOptions';
+import { ShareOptions, type ShareOptionsProps } from './ShareOptions';
 
 afterEach(cleanup);
 
 async function noop() {}
 
-function renderCopyLink(onCopyLink: () => Promise<boolean>, linkStatus?: LinkStatus) {
+const LINK = 'https://tellsight.example/share/k3y';
+
+function renderCopyLink(
+  onCopyLink: () => Promise<boolean>,
+  props: Pick<ShareOptionsProps, 'linkStatus' | 'uncopiedLink'> = {},
+) {
   render(
     <ShareOptions
       status="idle"
@@ -15,7 +20,7 @@ function renderCopyLink(onCopyLink: () => Promise<boolean>, linkStatus?: LinkSta
       onDownload={noop}
       onCopy={noop}
       onCopyLink={onCopyLink}
-      linkStatus={linkStatus}
+      {...props}
     />,
   );
 }
@@ -42,11 +47,40 @@ describe('ShareOptions, copy link', () => {
   });
 
   it('explains a summary with no current saved copy instead of offering a retry', () => {
-    renderCopyLink(vi.fn().mockResolvedValue(false), 'no_summary');
+    renderCopyLink(vi.fn().mockResolvedValue(false), { linkStatus: 'no_summary' });
 
+    // Only the link needs a saved summary, the image and PDF below still work.
     expect(
-      screen.getByText('This summary is out of date or was not saved, so it cannot be shared.'),
+      screen.getByText(
+        'This summary is out of date or was not saved, so it cannot be shared as a link.',
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(/failed to create link/i)).toBeNull();
+  });
+
+  it('shows the link itself when the clipboard refuses it', () => {
+    renderCopyLink(vi.fn().mockResolvedValue(false), { uncopiedLink: LINK });
+
+    const field = screen.getByRole('textbox', { name: 'Share link' });
+    expect(field).toHaveValue(LINK);
+    expect(field).toHaveAttribute('readonly');
+    // The URL bar shows the dashboard, which needs a login, so it is no place to copy from.
+    expect(screen.queryByText(/url bar/i)).toBeNull();
+  });
+
+  it('selects the whole link when the field takes focus', () => {
+    renderCopyLink(vi.fn().mockResolvedValue(false), { uncopiedLink: LINK });
+
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Share link' });
+    fireEvent.focus(field);
+
+    expect(field.selectionStart).toBe(0);
+    expect(field.selectionEnd).toBe(LINK.length);
+  });
+
+  it('offers no field when the link reached the clipboard', () => {
+    renderCopyLink(vi.fn().mockResolvedValue(true));
+
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 });
