@@ -33,6 +33,9 @@ export const aiSummaryNotCachedTotal = new Counter({
   registers: [registry],
 });
 
+// rate() cannot see a tier's first discard unless its series already exists at zero.
+for (const tier of ['free', 'pro']) aiSummaryNotCachedTotal.inc({ tier }, 0);
+
 // NFR2 (first token < 2s) and NFR3 (full summary < 15s) are the two performance
 // targets CI cannot check, since the runner streams against a dummy Claude key.
 // Buckets straddle each threshold so the SLO is one histogram_quantile away.
