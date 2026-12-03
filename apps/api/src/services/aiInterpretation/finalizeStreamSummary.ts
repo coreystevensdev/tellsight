@@ -41,19 +41,21 @@ export async function finalizeStreamSummary({
   metadata,
   client,
 }: FinalizeStreamSummaryInput): Promise<void> {
+  // Either kind of id is model-written and can carry a customer name, so only the count is recorded.
   const statRefReport = validateStatRefs(fullText, pipelineStats);
   let cachedText = fullText;
   if (statRefReport.invalidRefs.length > 0) {
     cachedText = stripInvalidStatRefs(fullText, statRefReport.invalidRefs);
+    const invalidRefCount = statRefReport.invalidRefs.length;
     logger.warn(
-      { orgId, datasetId, invalidRefs: statRefReport.invalidRefs, promptVersion },
+      { orgId, datasetId, invalidRefCount, promptVersion },
       'AI summary referenced unknown stat IDs, stripped before cache',
     );
     trackEvent(orgId, userId, ANALYTICS_EVENTS.AI_CHART_REF_INVALID, {
       datasetId,
       tier,
       promptVersion,
-      invalidRefs: statRefReport.invalidRefs,
+      invalidRefCount,
       validStatIds: pipelineStats.map((stat) => stat.statType),
     });
   }
@@ -61,7 +63,6 @@ export async function finalizeStreamSummary({
   const citeReport = validateCiteRefs(cachedText, pipelineStats, datasetId);
   if (citeReport.invalidRefs.length > 0) {
     cachedText = stripInvalidCiteRefs(cachedText, citeReport.invalidRefs);
-    // The model writes these ids, category segment included, so only the count is recorded.
     const invalidRefCount = citeReport.invalidRefs.length;
     logger.warn(
       { orgId, datasetId, invalidRefCount, promptVersion },

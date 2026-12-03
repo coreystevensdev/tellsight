@@ -378,7 +378,6 @@ describe('streamToSSE', () => {
     const { streamToSSE } = await import('./streamHandler.js');
     await streamToSSE(res, 1, 42, 99, 'pro');
 
-    // analytics event fires with the hallucinated id
     expect(mockTrackEvent).toHaveBeenCalledWith(
       1,
       99,
@@ -386,7 +385,7 @@ describe('streamToSSE', () => {
       expect.objectContaining({
         datasetId: 42,
         tier: 'pro',
-        invalidRefs: ['ghost'],
+        invalidRefCount: 1,
       }),
     );
 
@@ -394,6 +393,36 @@ describe('streamToSSE', () => {
     expect(mockStoreSummary).toHaveBeenCalled();
     const call = mockStoreSummary.mock.calls[0]!;
     expect(call[0]).toMatchObject({ orgId: 1, datasetId: 42, content: 'runway  ok' });
+  });
+
+  it('counts made-up stat ids instead of recording them, since the model can write a name there', async () => {
+    const text = 'Most of it came from Harbor Co <stat id="HarborCo"/> this year.';
+    mockStreamInterpretation.mockImplementationOnce(
+      async (_prompt: string, onText: (d: string) => void) => {
+        onText(text);
+        return { fullText: text, usage: { inputTokens: 100, outputTokens: 20 } };
+      },
+    );
+    mockValidateStatRefs.mockReturnValueOnce({ invalidRefs: ['HarborCo'] });
+
+    const { res } = createMockRes();
+    const { streamToSSE } = await import('./streamHandler.js');
+    await streamToSSE(res, 1, 42, 99, 'pro');
+
+    expect(mockTrackEvent).toHaveBeenCalledWith(1, 99, 'ai.chart_ref_invalid', {
+      datasetId: 42,
+      tier: 'pro',
+      promptVersion: expect.any(String),
+      invalidRefCount: 1,
+      validStatIds: expect.any(Array),
+    });
+    const { logger } = await import('../../lib/logger.js');
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ invalidRefCount: 1 }),
+      'AI summary referenced unknown stat IDs, stripped before cache',
+    );
+    const recorded = JSON.stringify([mockTrackEvent.mock.calls, (logger.warn as Mock).mock.calls]);
+    expect(recorded).not.toContain('HarborCo');
   });
 
   it('strips invalid cite-refs before cache write and emits ai.cite_ref_invalid', async () => {
