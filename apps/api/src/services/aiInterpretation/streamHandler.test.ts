@@ -10,6 +10,9 @@ import { FREE_PREVIEW_WORD_LIMIT } from 'shared/constants';
 import type { Response } from 'express';
 import type { StreamResult } from './claudeClient.js';
 import type { StreamOutcome } from './streamHandler.js';
+import { StatType } from '../curation/types.js';
+import type { ComputedStat } from '../curation/types.js';
+import { stripInvalidCiteRefs, validateSummary } from '../curation/validator.js';
 
 vi.mock('../../config.js', () => ({
   env: {
@@ -604,6 +607,69 @@ describe('streamToSSE', () => {
       expect(mockStoreSummary).toHaveBeenCalledWith(
         expect.objectContaining({ orgId: 1, datasetId: 42, content: 'Revenue reached $87,000.' }),
       );
+    });
+  });
+
+  describe('checking the text it stores', () => {
+    const total = (value: number): ComputedStat => ({
+      statType: StatType.Total,
+      category: null,
+      value,
+      sampleSize: 12,
+      details: { scope: 'overall', count: 12 },
+    });
+
+    // The real strip and validator, so the text each one sees is the text the other produced.
+    function streamWithMadeUpCite(text: string, promptedStats: ComputedStat[] = []) {
+      mockStreamInterpretation.mockImplementationOnce(
+        async (_prompt: string, onText: (d: string) => void) => {
+          onText(text);
+          return { fullText: text, usage: { inputTokens: 100, outputTokens: 20 } };
+        },
+      );
+      mockAssemblePrompt.mockReturnValueOnce({
+        system: 'test system prompt',
+        user: 'test user prompt',
+        metadata: defaultMetadata,
+        promptedStats,
+        referenceText: '',
+      });
+      mockValidateCiteRefs.mockReturnValueOnce({ invalidRefs: ['bogus'] });
+      mockStripInvalidCiteRefs.mockImplementationOnce((...args: unknown[]) =>
+        stripInvalidCiteRefs(String(args[0]), args[1] as string[]),
+      );
+      mockValidateSummary.mockImplementationOnce(validateSummary);
+    }
+
+    it('caches a summary whose only figures sat inside a made-up cite, since the stored text has none', async () => {
+      streamWithMadeUpCite('Revenue rose <cite id="bogus">$9,999 and 77% and $123,456</cite> this year.');
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(mockValidateSummary).toHaveBeenCalledWith('Revenue rose  this year.', [], { referenceText: '' });
+      expect(mockStoreSummary).toHaveBeenCalledWith(
+        expect.objectContaining({ content: 'Revenue rose  this year.' }),
+      );
+    });
+
+    it('checks the figures that stripping a cite joins together, since those are what it stores', async () => {
+      streamWithMadeUpCite(
+        'We took $1<cite id="bogus">x</cite>2,000, $3<cite id="bogus">y</cite>4,000 and $5<cite id="bogus">z</cite>6,000.',
+        [total(1), total(3), total(5)],
+      );
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(mockValidateSummary).toHaveBeenCalledWith(
+        'We took $12,000, $34,000 and $56,000.',
+        expect.any(Array),
+        { referenceText: '' },
+      );
+      expect(mockStoreSummary).not.toHaveBeenCalled();
     });
   });
 

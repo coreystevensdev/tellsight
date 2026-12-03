@@ -73,7 +73,8 @@ export async function finalizeStreamSummary({
     });
   }
 
-  const validationReport = validateSummary(fullText, pipelineStats, { referenceText });
+  // The text it stores, since that is what every later view and share link prints.
+  const validationReport = validateSummary(cachedText, pipelineStats, { referenceText });
   if (validationReport.status === 'clean') {
     logger.info(
       {
