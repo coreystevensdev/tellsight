@@ -145,4 +145,40 @@ describe('useDashboardSharing, copy link', () => {
     // Every message ShareOptions shows is a status region, the field's included.
     expect(screen.queryAllByRole('status')).toHaveLength(0);
   });
+
+  it('ignores a second-click copy that lands after the dataset changed', async () => {
+    const { rerender } = await makeLinkTheClipboardRefuses();
+    const write = Promise.withResolvers<void>();
+    writeText.mockReturnValueOnce(write.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(writeText).toHaveBeenCalledTimes(2);
+
+    rerender(<Harness {...DASHBOARD} datasetId={6} />);
+    await act(async () => write.resolve());
+
+    expect(screen.queryAllByRole('status')).toHaveLength(0);
+  });
+
+  it('leaves a newer uncopied link alone when a second-click copy of the old one lands late', async () => {
+    const newer = 'https://tellsight.example/share/n3w';
+    const { rerender } = await makeLinkTheClipboardRefuses();
+    const write = Promise.withResolvers<void>();
+    writeText.mockReturnValueOnce(write.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(writeText).toHaveBeenCalledTimes(2);
+
+    rerender(<Harness {...DASHBOARD} datasetId={6} />);
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ data: { url: newer } }),
+    } as Response);
+    refuseClipboard();
+    await clickCopyLink();
+    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveValue(newer);
+
+    await act(async () => write.resolve());
+
+    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveValue(newer);
+    expect(screen.queryByText('Link copied!')).toBeNull();
+  });
 });
