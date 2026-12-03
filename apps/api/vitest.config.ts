@@ -38,13 +38,19 @@ export default defineConfig({
       // to leave room for, unlike coverage.py, which needs precision = 2 to
       // stop a floor of N passing at N minus 0.4.
       //
-      // This suite repeats byte-identical across runs, and the local figures have
-      // matched CI's exactly, so the margins below are real rather than noise
-      // budget. Stated as counts, because a percentage hides how tight the
-      // statements floor now is: 7 statements of slack against 36 branches, 13
-      // functions and 69 lines. Dropping eight covered statements fails this,
-      // which is the point of a ratchet, but it is worth knowing which of the
-      // four is the one that will fire.
+      // Correcting an earlier claim here that this suite repeats byte-identical
+      // across runs. It does not. Two consecutive runs on identical code
+      // measured 7967/8844 and 7968/8844 statements, and the drift is one
+      // statement, one branch and one line, always the same place:
+      // renderChart.ts:152, the defensive settle() inside the worker's exit
+      // handler. It is reached, as a no-op, only when a worker exits non-zero
+      // after already posting its message, so whether it runs depends on
+      // teardown timing rather than on anything a test asserts.
+      //
+      // So the floors are set against the lower reading, the same discipline
+      // apps/web's config already uses for its jsdom noise. At 90.08% the
+      // statements floor has 7 of slack, against 36 branches, 13 functions and
+      // 69 lines, and it is the one that will fire first.
       thresholds: {
         statements: 90,
         branches: 83,

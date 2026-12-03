@@ -63,6 +63,11 @@ export async function getCorrectionsByDataset(
 // Cross-org admin discovery route, same reasoning as auditLogs.query and
 // getOrgsWithStats: there's no per-org list of pending Tier 2 requests
 // anywhere in the product, so the admin has no way to find one without this.
+// Both joins are inner, which is safe because neither key can go missing:
+// org_id and dataset_id are NOT NULL and both cascade on delete, so a request
+// cannot outlive its org or dataset and sit in the table unreviewable. Pinned in
+// statCorrectionLifecycle.integration.test.ts, where changing the dataset FK off
+// CASCADE fails a case and the join type turns out not to matter.
 export async function getPendingCorrections(client: Client = dbAdmin) {
   return client
     .select({
