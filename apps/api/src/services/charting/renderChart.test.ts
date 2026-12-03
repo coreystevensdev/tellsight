@@ -135,6 +135,60 @@ describe('axis text actually renders', () => {
   });
 });
 
+describe('the margin chart reads as the direction it is reporting', () => {
+  // Every other test in this file renders direction: 'shrinking', so the other
+  // half of MarginEmailChart's one conditional had never executed anywhere. And
+  // a PNG under the size budget says nothing about which colour it is: getting
+  // this backwards mails an owner a green chart of a collapsing margin.
+  //
+  // workerEntry() rewrites /src/ to /dist/, so this renders the built chart and
+  // not the source. Editing MarginEmailChart.tsx and re-running this file alone
+  // proves nothing; `pnpm test` builds first, which is the path that counts.
+  async function meanChannels(png: Buffer) {
+    const sharp = (await import('sharp')).default;
+    const { data, info } = await sharp(png)
+      .flatten({ background: '#ffffff' })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    let r = 0;
+    let g = 0;
+    for (let i = 0; i < data.length; i += info.channels) {
+      r += data[i]!;
+      g += data[i + 1]!;
+    }
+    const pixels = data.length / info.channels;
+    return { r: r / pixels, g: g / pixels };
+  }
+
+  it('fills shrinking in the alert colour and improving in the success colour', async () => {
+    const { renderChart } = await import('./renderChart.js');
+
+    const shrinking = (await renderChart({ chartKind: 'margin', data: marginData }, context))?.png ?? null;
+    const expanding = (
+      await renderChart(
+        {
+          chartKind: 'margin',
+          data: { recentMarginPercent: 22, priorMarginPercent: 12, direction: 'expanding' as const },
+        },
+        context,
+      )
+    )?.png ?? null;
+
+    expect(shrinking).not.toBeNull();
+    expect(expanding).not.toBeNull();
+
+    const down = await meanChannels(shrinking!);
+    const up = await meanChannels(expanding!);
+
+    // destructive is #cc272e and success is #31aa40. Grid, axes and text are
+    // grey and weigh on both channels equally, so the sign of red minus green
+    // is the whole assertion.
+    expect(down.r).toBeGreaterThan(down.g);
+    expect(up.g).toBeGreaterThan(up.r);
+  }, 30_000);
+});
+
 describe('watchForLaneStall', () => {
   // The lane is serialized on purpose, so a render that hangs rather than fails
   // blocks every later render for the life of the process. Nothing aborts it:

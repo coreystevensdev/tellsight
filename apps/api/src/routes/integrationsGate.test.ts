@@ -13,6 +13,12 @@ import type { AddressInfo } from 'node:net';
 //
 // Separate file rather than a module-registry dance inside the other one: the
 // whole point is the opposite configuration.
+//
+// Xero and Plaid were absent from the table below until 2026-12-02, and the
+// config mock above was missing their two isConfigured exports, which is how
+// nothing noticed: with no row reaching xeroGuard or plaidGuard, neither guard
+// body ever ran. Adding a xero row before fixing the mock answered 500 rather
+// than 501. These are the two connectors live in production.
 
 // lib/db.ts opens two postgres clients at module load, and this graph now
 // reaches it. Without the mock every such test file leaks a pool.
@@ -27,6 +33,8 @@ vi.mock('../config.js', () => ({
   isQbConfigured: () => false,
   isShopifyConfigured: () => false,
   isSquareConfigured: () => false,
+  isPlaidConfigured: () => false,
+  isXeroConfigured: () => false,
 }));
 
 vi.mock('../lib/logger.js', () => ({
@@ -83,6 +91,18 @@ const GATED = [
   ['POST', '/integrations/square/sync'],
   ['DELETE', '/integrations/square'],
   ['GET', '/integrations/square/callback'],
+  ['POST', '/integrations/xero/connect'],
+  ['GET', '/integrations/xero/status'],
+  ['POST', '/integrations/xero/sync'],
+  ['DELETE', '/integrations/xero'],
+  ['GET', '/integrations/xero/callback'],
+  // Plaid has no OAuth callback: Link runs in the browser and hands back a
+  // public token, so exchange is the equivalent entry point.
+  ['GET', '/integrations/plaid/status'],
+  ['POST', '/integrations/plaid/link-token'],
+  ['POST', '/integrations/plaid/exchange'],
+  ['POST', '/integrations/plaid/sync'],
+  ['DELETE', '/integrations/plaid'],
 ] as const;
 
 describe('connector routes with no partner credentials configured', () => {

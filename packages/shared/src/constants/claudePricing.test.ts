@@ -42,6 +42,15 @@ describe('estimateClaudeCostUsd', () => {
     expect(s).toBeLessThan(o);
   });
 
+  // Costed at zero is worse than refused: the cost cap reads these figures, and
+  // a model missing from the table would spend against a budget that never moves.
+  it('throws on a model it has no rate card for, naming the model', () => {
+    expect(() => estimateClaudeCostUsd(1_000, 1_000, 'gpt-4')).toThrow(/gpt-4/);
+    expect(() => estimateClaudeCostUsd(1_000, 1_000, 'claude-sonnet-9')).toThrow(
+      /No Claude pricing configured/,
+    );
+  });
+
   it('DEFAULT_CLAUDE_MODEL_ID resolves to an entry in CLAUDE_PRICING', () => {
     expect(CLAUDE_PRICING[DEFAULT_CLAUDE_MODEL_ID]).toBeDefined();
     expect(CLAUDE_PRICING[DEFAULT_CLAUDE_MODEL_ID].inputPerMillion).toBeGreaterThan(0);
