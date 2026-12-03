@@ -114,9 +114,7 @@ export interface FullPipelineResult {
   fromCache: boolean;
 }
 
-// Only tests call this. The dashboard summary streams through streamHandler, where
-// finalizeStreamSummary keeps a suspicious summary out of the cache. This stores one
-// anyway, so a production caller needs that guard first.
+// Only tests call this. It caches a suspicious summary, which finalizeStreamSummary refuses.
 export async function runFullPipeline(
   orgId: number,
   datasetId: number,

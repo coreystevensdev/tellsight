@@ -334,8 +334,7 @@ describe('stripDisplayTags', () => {
     expect(state.text).toBe('revenue up 12%  this quarter');
   });
 
-  // The summary validator checks stripAllDisplayTags' text, which is what the share page
-  // prints. The dashboard may show less of it, never more.
+  // The validator checks stripAllDisplayTags' text, so the dashboard may show less, never more.
   it('shows a prefix of what the share page prints', () => {
     const raws = [
       'runway <stat id="runway"/> is 3 months <cite id="1:runway:_:_"/> tight',

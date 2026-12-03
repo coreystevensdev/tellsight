@@ -393,8 +393,7 @@ describe('validateSummary, BreakEven coverage', () => {
     expect(report.status).toBe('clean');
   });
 
-  // The break-even line prints the margin itself, and MarginTrend can lose its
-  // prompt slot to the topN cap while break-even keeps one.
+  // MarginTrend can lose its prompt slot to the topN cap while break-even keeps one.
   it('does NOT flag the marginPercent its own line printed when MarginTrend was not prompted', () => {
     const report = validateSummary('At your 20% margin, break-even is $75,000/mo.', [
       breakEvenStat(75_000, 15_000, 50_000, 20),

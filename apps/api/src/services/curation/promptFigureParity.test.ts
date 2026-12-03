@@ -45,10 +45,7 @@ const CUSTOMERS = [
   ['Pike Street Gym', 1300],
 ] as const;
 
-// Thirteen complete months, October 2025 to October 2026. Bank Fees stays under
-// $10 so the prompt's whole-dollar rounding is bigger than the 2% tolerance, and
-// the burning variant halves revenue for the last quarter, which is what turns
-// cash flow negative and lets runway appear.
+// Thirteen months to October 2026. `burning` halves the last quarter's revenue so runway appears.
 function cafeRows(burning = false): DataRow[] {
   const rows: DataRow[] = [];
   for (let i = 0; i < 13; i++) {
@@ -72,6 +69,7 @@ function cafeRows(burning = false): DataRow[] {
     expense('Rent', 1, 2400);
     expense('Marketing', 10, october2026 ? 1350 : 900 + (i % 3) * 40);
     expense('Supplies', 12, october2026 ? 1700 : i === 4 ? 6400 : 1500 + (i % 4) * 55);
+    // Under $10, where whole-dollar rounding is bigger than the 2% tolerance.
     expense('Bank Fees', 28, 2.75 + (i % 5) * 1.1);
   }
   return rows;

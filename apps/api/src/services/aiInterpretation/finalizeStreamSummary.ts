@@ -121,8 +121,7 @@ export async function finalizeStreamSummary({
     });
   }
 
-  // This reader already has it. Caching it would serve the same figures to every later view and
-  // share link until the next upload, so leave it out and let the next request regenerate.
+  // A cached row reaches every later view and share link until something marks it stale.
   if (validationReport.status === 'suspicious') {
     aiSummaryNotCachedTotal.inc({ tier });
     logger.warn(

@@ -11,8 +11,7 @@ import { statInstanceId } from './computation.js';
 import type { ComputedStat } from './types.js';
 import { StatType } from './types.js';
 
-// Logged and sent with the flagged event, whose metadata the admin events table prints
-// in full, so it carries the figure and none of the summary around it.
+// Logs and the admin events table print this in full, so it carries no summary text.
 export interface UnmatchedNumber {
   raw: string;
   value: number;
@@ -30,9 +29,7 @@ export interface ValidateOptions {
   tolerancePercent?: number;
   warningThreshold?: number;
   suspiciousThreshold?: number;
-  // The business context and industry benchmarks exactly as the prompt carried
-  // them. The model is told to compare against the benchmarks, so their figures
-  // are quotable.
+  // The business context and benchmarks exactly as injected. Figures in them count as printed.
   referenceText?: string;
 }
 
@@ -43,8 +40,7 @@ const PERCENT_RE = /(\d+(?:\.\d+)?)\s*%/g;
 const RANGE_LOW_RE = /(\d+(?:\.\d+)?)\s*-\s*(?=\d+(?:\.\d+)?\s*%)/g;
 const SUFFIX_MULT: Record<string, number> = { k: 1e3, K: 1e3, m: 1e6, M: 1e6, b: 1e9, B: 1e9 };
 
-// The prompt prints most figures to the whole dollar or the tenth of a percent,
-// and below $25 or 2.5% that rounding alone is more than the 2% tolerance.
+// Half the prompt's rounding unit, which is more than 2% of anything under $25 or 2.5%.
 const HALF_PRINTED_UNIT = { currency: 0.5, percent: 0.05 } as const;
 
 interface AllowedSets {
@@ -133,11 +129,11 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
       // currency tokens the LLM is expected to quote. `gap` is not pushed
       // separately, it's already expressible as |breakEvenRevenue - currentRevenue|
       // via the pairwise-sum loop below. Pushing it would mask the tolerance
-      // check. marginPercent is printed on this line, and the MarginTrend it
-      // comes from can lose its prompt slot while this stat keeps one.
+      // check.
       addC(stat.details.breakEvenRevenue);
       addC(stat.details.monthlyFixedCosts);
       addC(stat.details.currentMonthlyRevenue);
+      // Printed on the break-even line, and MarginTrend can lose its prompt slot to topN.
       addP(stat.details.marginPercent);
       return;
     case StatType.CashForecast:
@@ -179,8 +175,7 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
   }
 }
 
-// Figures inside text the prompt printed rather than computed. These never join
-// the pairwise sums, a benchmark plus a stat total is not a figure anyone printed.
+// These stay out of the pairwise sums, since a benchmark plus a stat total was never printed.
 function addPrintedFigures(text: string, sets: AllowedSets): void {
   for (const m of text.matchAll(CURRENCY_RE)) sets.currency.push(parseCurrency(m));
   for (const m of text.matchAll(PERCENT_RE)) sets.percent.push(parseFloat(m[1]!));
@@ -249,8 +244,7 @@ export function validateSummary(
   const suspiciousThreshold = options.suspiciousThreshold ?? 3;
 
   const allowed = buildAllowedSets(stats, options.referenceText ?? '');
-  // The share page's own strip, which leaves a tag cut off at the end in place. The dashboard
-  // hides that tag, so what it shows is a prefix of this text.
+  // What the share page prints. The dashboard hides a cut-off final tag, so it shows a prefix.
   const text = stripAllDisplayTags(summary);
   const unmatched: UnmatchedNumber[] = [];
   let numbersChecked = 0;

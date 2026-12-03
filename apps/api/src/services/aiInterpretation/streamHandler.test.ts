@@ -256,8 +256,7 @@ describe('streamToSSE', () => {
         };
       },
     );
-    // Two unmatched figures is warnings to the real validator (suspicious needs three),
-    // and suspicious would also skip the cache write, which this test isn't about.
+    // Two figures is warnings to the real validator, and suspicious would skip the cache write.
     mockValidateSummary.mockReturnValue({
       status: 'warnings',
       numbersChecked: 5,
@@ -467,8 +466,7 @@ describe('streamToSSE', () => {
     expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
-  // The prompt tells the model to compare against the benchmarks, so the
-  // validator has to see the same text or every comparison reads as invented.
+  // The model is told to compare against the benchmarks, so the validator must see them too.
   it('validates against the business context and benchmarks the prompt carried', async () => {
     mockStreamInterpretation.mockImplementation(
       async (_prompt: string, onText: (d: string) => void) => {
