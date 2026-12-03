@@ -124,8 +124,7 @@ export async function finalizeStreamSummary({
     });
   }
 
-  // A cached row reaches every later view and share link until something marks it stale,
-  // so only these two statuses get one and a status added later stays out until listed.
+  // Every later view and share link reads the cached row, so an unlisted status stays uncached.
   if (validationReport.status !== 'clean' && validationReport.status !== 'warnings') {
     aiSummaryNotCachedTotal.inc({ tier });
     logger.warn(
@@ -152,8 +151,7 @@ export async function finalizeStreamSummary({
     });
     logger.info({ orgId, datasetId }, 'AI summary streamed and cached');
   } catch (cacheErr) {
-    // drizzle's query error puts the insert's params, summary text included, in its message,
-    // and leaves its name as "Error", so this logs the class and the driver's code instead.
+    // DrizzleQueryError's message carries the summary in its params, and its name is just Error.
     logger.warn(
       {
         orgId,

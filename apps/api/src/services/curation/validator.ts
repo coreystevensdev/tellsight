@@ -50,8 +50,7 @@ const SUFFIX_MULT: Record<string, number> = {
   billion: 1e9,
 };
 
-// Half the prompt's whole-dollar and tenth-of-a-percent rounding, more than 2% below $25 or 2.5%.
-// Average and Anomaly print cents, so for those this is looser than their rounding needs.
+// Half the prompt's dollar and tenth-of-a-percent rounding, though Average and Anomaly print cents.
 const HALF_PRINTED_UNIT = { currency: 0.5, percent: 0.05 } as const;
 
 interface AllowedSets {
@@ -255,8 +254,7 @@ export function validateSummary(
   const suspiciousThreshold = options.suspiciousThreshold ?? 3;
 
   const allowed = buildAllowedSets(stats, options.referenceText ?? '');
-  // The share page's own strip, so a stored summary reads here as that page prints it.
-  // The dashboard also hides a cut-off final tag, so it shows a prefix of this.
+  // The share page's own strip. The dashboard also hides a cut-off final tag, so it shows a prefix.
   const text = stripAllDisplayTags(summary);
   const unmatched: UnmatchedNumber[] = [];
   let numbersChecked = 0;
