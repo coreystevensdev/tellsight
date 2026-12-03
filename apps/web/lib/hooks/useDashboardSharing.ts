@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, type RefObject } from 'react';
+import { useCallback, useEffect, type RefObject } from 'react';
 
 import { useCreateShareLink } from '@/lib/hooks/useCreateShareLink';
 import { useExportPdf } from '@/lib/hooks/useExportPdf';
@@ -9,6 +9,8 @@ import { useShareInsight } from '@/lib/hooks/useShareInsight';
 export function useDashboardSharing(
   captureRef: RefObject<HTMLDivElement | null>,
   datasetId: number | null,
+  summary?: string,
+  summaryStaleAt?: string | null,
 ) {
   const {
     status: shareStatus,
@@ -18,14 +20,26 @@ export function useDashboardSharing(
   } = useShareInsight(captureRef);
   const {
     status: linkStatus,
-    clipboardFailed: linkClipboardFailed,
+    shareUrl,
+    clipboardFailed,
     createLink,
+    retryClipboard,
+    forgetLink,
   } = useCreateShareLink();
   const { status: pdfStatus, exportPdf } = useExportPdf(captureRef);
+  const uncopiedLink = clipboardFailed ? shareUrl : null;
+
+  // A share snapshots one summary, so its link goes when that summary changes or goes stale.
+  useEffect(() => {
+    forgetLink();
+  }, [datasetId, summary, summaryStaleAt, forgetLink]);
 
   const copyLink = useCallback(async () => {
-    if (datasetId != null) await createLink(datasetId);
-  }, [datasetId, createLink]);
+    // Each POST makes another share row, so later clicks copy the link that exists.
+    if (shareUrl) return retryClipboard(shareUrl);
+    if (datasetId == null) return false;
+    return createLink(datasetId);
+  }, [shareUrl, datasetId, createLink, retryClipboard]);
 
   return {
     shareStatus,
@@ -34,7 +48,8 @@ export function useDashboardSharing(
     copyToClipboard,
     copyLink,
     linkStatus,
-    linkClipboardFailed,
+    uncopiedLink,
+    forgetLink,
     exportPdf,
     pdfStatus,
   };

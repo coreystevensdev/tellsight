@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { logger } from '../../lib/logger.js';
-import { AppError, NotFoundError, ValidationError } from '../../lib/appError.js';
+import { AppError, NotFoundError } from '../../lib/appError.js';
 import { db, dbAdmin, type DbTransaction } from '../../lib/db.js';
 import * as sharesQueries from '../../db/queries/shares.js';
 import * as aiSummariesQueries from '../../db/queries/aiSummaries.js';
@@ -20,8 +20,13 @@ export async function generateShareLink(
   client?: typeof db | DbTransaction,
 ) {
   const summary = await aiSummariesQueries.getCachedSummary(orgId, datasetId, client);
+  // useCreateShareLink matches this code to tell a stale or unsaved summary from a failure.
   if (!summary) {
-    throw new ValidationError('Generate an AI summary first, no cached summary exists for this dataset');
+    throw new AppError(
+      'Generate an AI summary first, no cached summary exists for this dataset',
+      'SUMMARY_NOT_CACHED',
+      409,
+    );
   }
 
   // orgs table has no RLS, no org_id column, it IS the org entity

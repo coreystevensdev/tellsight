@@ -114,7 +114,12 @@ export function DashboardShell({
   const markAiDone = useCallback(() => setAiDone(true), []);
 
   const captureRef = useRef<HTMLDivElement>(null);
-  const sharing = useDashboardSharing(captureRef, data.datasetId);
+  const sharing = useDashboardSharing(
+    captureRef,
+    data.datasetId,
+    cachedIsForThisView ? cachedSummary : undefined,
+    cachedIsForThisView ? cachedStaleAt : undefined,
+  );
   const {
     shareStatus,
     generatePng,
@@ -122,7 +127,7 @@ export function DashboardShell({
     copyToClipboard,
     copyLink,
     linkStatus,
-    linkClipboardFailed,
+    uncopiedLink,
     exportPdf,
     pdfStatus,
   } = sharing;
@@ -338,7 +343,7 @@ export function DashboardShell({
           onCopy={copyToClipboard}
           onCopyLink={copyLink}
           linkStatus={linkStatus}
-          linkClipboardFailed={linkClipboardFailed}
+          uncopiedLink={uncopiedLink}
           onExportPdf={exportPdf}
           pdfStatus={pdfStatus}
         />

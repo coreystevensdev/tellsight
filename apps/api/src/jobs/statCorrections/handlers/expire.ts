@@ -12,7 +12,7 @@ export async function handleExpireJob(_job: Job): Promise<void> {
   const expired = await statCorrectionsQueries.expireCorrections(new Date(), dbAdmin);
 
   // Symmetric to admin.ts's approval-side invalidation: a correction that
-  // just expired changes what the next runFullPipeline call excludes, and
+  // just expired changes what the next runCurationPipeline call excludes, and
   // ai_summaries is cache-first, so without this the stat stays hidden on
   // the dashboard until the org's next CSV upload (see admin.ts -- markStale
   // now invalidates the digest-audience cache too, not just dashboard's).

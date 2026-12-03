@@ -138,4 +138,130 @@ describe('useCreateShareLink', () => {
 
     expect(result.current.status).toBe('error');
   });
+
+  // ShareOptions shows "Link copied!" on this value alone.
+  it('resolves true once the link is on the clipboard', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ data: { url: 'http://x/share/t' } }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+
+    let copied: boolean | undefined;
+    await act(async () => {
+      copied = await result.current.createLink(5);
+    });
+
+    expect(copied).toBe(true);
+  });
+
+  it('resolves false when the link was created but the clipboard refused it', async () => {
+    mockWriteText.mockRejectedValueOnce(new Error('Clipboard permission denied'));
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ data: { url: 'http://x/share/t' } }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+
+    let copied: boolean | undefined;
+    await act(async () => {
+      copied = await result.current.createLink(5);
+    });
+
+    expect(copied).toBe(false);
+  });
+
+  it('resolves false when the request fails', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: () => Promise.resolve({ error: { message: 'Internal error' } }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+
+    let copied: boolean | undefined;
+    await act(async () => {
+      copied = await result.current.createLink(5);
+    });
+
+    expect(copied).toBe(false);
+  });
+
+  it('reports a dataset with no cached summary as no_summary rather than an error', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: () =>
+        Promise.resolve({
+          error: {
+            code: 'SUMMARY_NOT_CACHED',
+            message: 'Generate an AI summary first, no cached summary exists for this dataset',
+          },
+        }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+
+    let copied: boolean | undefined;
+    await act(async () => {
+      copied = await result.current.createLink(5);
+    });
+
+    expect(result.current.status).toBe('no_summary');
+    expect(result.current.shareUrl).toBeNull();
+    expect(copied).toBe(false);
+  });
+
+  it('forgets a failed request along with its message', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: () => Promise.resolve({ error: { message: 'Internal error' } }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+    await act(async () => {
+      await result.current.createLink(5);
+    });
+
+    act(() => result.current.forgetLink());
+
+    expect(result.current.status).toBe('idle');
+    expect(result.current.errorMsg).toBeNull();
+  });
+
+  it.each([
+    ['takes', null],
+    ['refuses', new Error('Clipboard permission denied')],
+  ])('stays forgotten when the clipboard %s the link after a forget', async (_, refusal) => {
+    const write = Promise.withResolvers<void>();
+    mockWriteText.mockReturnValueOnce(write.promise);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ data: { url: 'http://x/share/t' } }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+    let pending!: Promise<boolean>;
+    await act(async () => {
+      pending = result.current.createLink(5);
+      await vi.waitFor(() => expect(mockWriteText).toHaveBeenCalled());
+    });
+
+    act(() => result.current.forgetLink());
+    let copied: boolean | undefined;
+    await act(async () => {
+      if (refusal) write.reject(refusal);
+      else write.resolve();
+      copied = await pending;
+    });
+
+    expect(copied).toBe(false);
+    expect(result.current.status).toBe('idle');
+    expect(result.current.shareUrl).toBeNull();
+    expect(result.current.clipboardFailed).toBe(false);
+  });
 });

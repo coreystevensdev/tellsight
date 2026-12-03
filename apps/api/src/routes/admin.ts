@@ -183,7 +183,7 @@ adminRouter.patch('/stat-corrections/:orgId/:id', async (req: Request, res: Resp
     throw new ConflictError(`Stat correction is already ${existing.status}`);
   }
 
-  // Approval changes what the next runFullPipeline call excludes, but
+  // Approval changes what the next runCurationPipeline call excludes, but
   // ai_summaries is cache-first and only goes stale on upload otherwise.
   // Without this the exclusion wouldn't be visible on the dashboard until
   // the org's next CSV upload, even though the DB-level suppression is

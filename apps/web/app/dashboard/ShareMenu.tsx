@@ -22,7 +22,7 @@ interface ShareMenuProps {
   onCopy: ShareOptionsProps['onCopy'];
   onCopyLink?: ShareOptionsProps['onCopyLink'];
   linkStatus?: ShareOptionsProps['linkStatus'];
-  linkClipboardFailed?: ShareOptionsProps['linkClipboardFailed'];
+  uncopiedLink?: ShareOptionsProps['uncopiedLink'];
   onExportPdf?: ShareOptionsProps['onExportPdf'];
   pdfStatus?: ShareOptionsProps['pdfStatus'];
   className?: string;
@@ -35,7 +35,7 @@ export function ShareMenu({
   onCopy,
   onCopyLink,
   linkStatus,
-  linkClipboardFailed,
+  uncopiedLink,
   onExportPdf,
   pdfStatus,
   className,
@@ -60,8 +60,9 @@ export function ShareMenu({
   // move focus into panel on open, back to trigger on close
   useEffect(() => {
     if (open) {
-      const firstBtn = panelRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-      firstBtn?.focus();
+      // A link the clipboard refused sits above the buttons, so it takes focus first.
+      const first = panelRef.current?.querySelector<HTMLElement>('input, button:not(:disabled)');
+      first?.focus();
     }
   }, [open]);
 
@@ -100,7 +101,7 @@ export function ShareMenu({
             onCopy={onCopy}
             onCopyLink={onCopyLink}
             linkStatus={linkStatus}
-            linkClipboardFailed={linkClipboardFailed}
+            uncopiedLink={uncopiedLink}
             onExportPdf={onExportPdf}
             pdfStatus={pdfStatus}
           />
@@ -116,9 +117,9 @@ interface ShareFabProps {
   onGenerate: () => Promise<void>;
   onDownload: () => void;
   onCopy: () => Promise<void>;
-  onCopyLink?: () => Promise<void>;
+  onCopyLink?: () => Promise<boolean>;
   linkStatus?: LinkStatus;
-  linkClipboardFailed?: boolean;
+  uncopiedLink?: string | null;
   onExportPdf?: () => Promise<void>;
   pdfStatus?: PdfStatus;
 }
@@ -131,7 +132,7 @@ export function ShareFab({
   onCopy,
   onCopyLink,
   linkStatus,
-  linkClipboardFailed,
+  uncopiedLink,
   onExportPdf,
   pdfStatus,
 }: ShareFabProps) {
@@ -161,7 +162,7 @@ export function ShareFab({
             onCopy={onCopy}
             onCopyLink={onCopyLink}
             linkStatus={linkStatus}
-            linkClipboardFailed={linkClipboardFailed}
+            uncopiedLink={uncopiedLink}
             onExportPdf={onExportPdf}
             pdfStatus={pdfStatus}
           />
