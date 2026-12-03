@@ -64,5 +64,23 @@ export function useCreateShareLink() {
     }
   }, []);
 
-  return { status, shareUrl, errorMsg, clipboardFailed, createLink };
+  const retryClipboard = useCallback(async (url: string): Promise<boolean> => {
+    // Nothing awaits before the write: Safari refuses a clipboard write that has left the click.
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      return false;
+    }
+    setClipboardFailed(false);
+    return true;
+  }, []);
+
+  const forgetLink = useCallback(() => {
+    setStatus('idle');
+    setShareUrl(null);
+    setErrorMsg(null);
+    setClipboardFailed(false);
+  }, []);
+
+  return { status, shareUrl, errorMsg, clipboardFailed, createLink, retryClipboard, forgetLink };
 }

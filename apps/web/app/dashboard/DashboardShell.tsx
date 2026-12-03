@@ -114,7 +114,12 @@ export function DashboardShell({
   const markAiDone = useCallback(() => setAiDone(true), []);
 
   const captureRef = useRef<HTMLDivElement>(null);
-  const sharing = useDashboardSharing(captureRef, data.datasetId);
+  const sharing = useDashboardSharing(
+    captureRef,
+    data.datasetId,
+    cachedIsForThisView ? cachedSummary : undefined,
+    cachedIsForThisView ? cachedStaleAt : undefined,
+  );
   const {
     shareStatus,
     generatePng,

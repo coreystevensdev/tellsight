@@ -174,11 +174,15 @@ vi.mock('sonner', () => ({
 
 const idleShareLink = { status: 'idle', shareUrl: null as string | null, clipboardFailed: false };
 let mockShareLink = idleShareLink;
+// One instance for the file: the sharing hook resets whenever this changes identity.
+const mockForgetLink = vi.fn();
 vi.mock('@/lib/hooks/useCreateShareLink', () => ({
   useCreateShareLink: () => ({
     ...mockShareLink,
     errorMsg: null,
     createLink: vi.fn(),
+    retryClipboard: vi.fn(),
+    forgetLink: mockForgetLink,
   }),
 }));
 
@@ -432,6 +436,24 @@ describe('DashboardShell', () => {
 
     const card = screen.getByTestId('ai-summary-card');
     expect(card).toHaveAttribute('data-cached-stale-at', '');
+  });
+
+  // A share link snapshots one summary, so the sharing hook has to see which one is showing.
+  it.each([
+    ['goes stale', { cachedStaleAt: '2026-12-03T00:00:00.000Z' }],
+    ['changes', { cachedSummary: 'Acme Corp had a quiet month.' }],
+  ])('forgets an uncopied share link when the summary %s', (_, change) => {
+    const props = {
+      initialData: fullData,
+      cachedSummary: 'Acme Corp had a strong month.',
+      cachedStaleAt: null,
+    };
+    const { rerender } = render(<DashboardShell {...props} />);
+    mockForgetLink.mockClear();
+
+    rerender(<DashboardShell {...props} {...change} />);
+
+    expect(mockForgetLink).toHaveBeenCalledTimes(1);
   });
 
   it('renders AiSummaryCard with datasetId', () => {

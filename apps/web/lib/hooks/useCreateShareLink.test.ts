@@ -214,4 +214,22 @@ describe('useCreateShareLink', () => {
     expect(result.current.shareUrl).toBeNull();
     expect(copied).toBe(false);
   });
+
+  it('forgets a failed request along with its message', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: () => Promise.resolve({ error: { message: 'Internal error' } }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+    await act(async () => {
+      await result.current.createLink(5);
+    });
+
+    act(() => result.current.forgetLink());
+
+    expect(result.current.status).toBe('idle');
+    expect(result.current.errorMsg).toBeNull();
+  });
 });
