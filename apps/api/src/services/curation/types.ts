@@ -384,4 +384,6 @@ export interface AssembledContext {
   // must build their whitelist from this, not from the caller's full
   // candidate pool, or a suppressed stat's id still passes as grounded.
   promptedStats: ComputedStat[];
+  // The business context and benchmarks as injected, for validateSummary's referenceText.
+  referenceText: string;
 }

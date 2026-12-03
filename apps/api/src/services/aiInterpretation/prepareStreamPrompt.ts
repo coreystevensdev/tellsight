@@ -16,6 +16,7 @@ export interface PreparedStreamPrompt {
   // finalizeStreamSummary's Tier 2 validators need to check the model's
   // output against.
   promptedStats: ComputedStat[];
+  referenceText: string;
 }
 
 export async function prepareStreamPrompt(
@@ -25,7 +26,7 @@ export async function prepareStreamPrompt(
   businessProfile?: BusinessProfile | null,
 ): Promise<PreparedStreamPrompt> {
   const { scoredPool } = await runCurationPipeline(orgId, datasetId, client);
-  const { system, user, metadata, promptedStats } = assemblePrompt(
+  const { system, user, metadata, promptedStats, referenceText } = assemblePrompt(
     scoredPool,
     datasetId,
     undefined,
@@ -37,5 +38,6 @@ export async function prepareStreamPrompt(
     validatedMetadata: transparencyMetadataSchema.parse(metadata),
     promptVersion: metadata.promptVersion,
     promptedStats,
+    referenceText,
   };
 }

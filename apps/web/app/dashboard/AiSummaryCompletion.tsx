@@ -16,9 +16,9 @@ interface PostCompletionFooterProps {
   onShareDownload?: () => void;
   onShareCopy?: () => Promise<void>;
   shareState?: ShareStatus;
-  onShareCopyLink?: () => Promise<void>;
+  onShareCopyLink?: () => Promise<boolean>;
   shareLinkStatus?: LinkStatus;
-  shareLinkClipboardFailed?: boolean;
+  uncopiedShareLink?: string | null;
   onExportPdf?: () => Promise<void>;
   pdfStatus?: 'idle' | 'generating' | 'done' | 'error';
 }
@@ -38,7 +38,7 @@ export function PostCompletionFooter({
   shareState = 'idle',
   onShareCopyLink,
   shareLinkStatus,
-  shareLinkClipboardFailed,
+  uncopiedShareLink,
   onExportPdf,
   pdfStatus,
 }: PostCompletionFooterProps) {
@@ -72,7 +72,7 @@ export function PostCompletionFooter({
               onCopy={onShareCopy}
               onCopyLink={onShareCopyLink}
               linkStatus={shareLinkStatus}
-              linkClipboardFailed={shareLinkClipboardFailed}
+              uncopiedLink={uncopiedShareLink}
               onExportPdf={onExportPdf}
               pdfStatus={pdfStatus}
             />
