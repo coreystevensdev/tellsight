@@ -148,16 +148,23 @@ export async function getChartData(
     const catRows = await client
       .selectDistinct({ category: dataRows.category })
       .from(dataRows)
-      .where(and(...scope, inArray(dataRows.parentCategory, EXPENSE_SIDE)))
-      .orderBy(dataRows.category);
+      .where(and(...scope, inArray(dataRows.parentCategory, EXPENSE_SIDE)));
     availableCategories = catRows.map((r) => r.category);
   } else {
     const catSet = new Set<string>();
     for (const row of aggRows) {
       if (financialEffect(row)?.side === 'Expenses') catSet.add(row.category);
     }
-    availableCategories = [...catSet].sort();
+    availableCategories = [...catSet];
   }
+  // Sorted here rather than in either branch. The two produce the same values and
+  // used to order them differently: SQL under the database's collation, or JS
+  // code-unit order, which puts every capitalised category ahead of every
+  // lowercase one. Category values are whatever a CSV column or a Shopify
+  // product title said, so FilterBar's dropdown reshuffled the moment a date
+  // filter was applied. Not in SQL, so the order does not follow the server
+  // locale either.
+  availableCategories.sort((a, b) => a.localeCompare(b, 'en'));
 
   const activeCategories = filters?.categories?.length ? new Set(filters.categories) : null;
 

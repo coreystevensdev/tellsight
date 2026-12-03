@@ -17,10 +17,12 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'lcov'],
-      // CI ratchet re-measured 2026-12-02: 90.08% statements, 83.77% branches,
-      // 86.79% functions and 90.86% lines. Statements, functions and lines each
-      // cleared a whole number, so those three move up; branches stays at 83
-      // because 83.77 does not reach 84.
+      // CI ratchet re-measured 2026-12-03: 90.08% statements, 83.75% branches,
+      // 86.79% functions and 90.86% lines. Branches stays at 83 because 83.75
+      // does not reach 84. The branch figure moved down 0.02 from the 12-02
+      // reading without losing a covered branch: the denominator shrank by six
+      // when two duplicated error predicates and a redundant SQL ORDER BY came
+      // out of db/queries.
       //
       // Two execution contexts are absent from these figures, which is worth
       // knowing before anyone reads a 0% file here as dead code. The
@@ -39,7 +41,7 @@ export default defineConfig({
       // This suite repeats byte-identical across runs, and the local figures have
       // matched CI's exactly, so the margins below are real rather than noise
       // budget. Stated as counts, because a percentage hides how tight the
-      // statements floor now is: 7 statements of slack against 37 branches, 13
+      // statements floor now is: 7 statements of slack against 36 branches, 13
       // functions and 69 lines. Dropping eight covered statements fails this,
       // which is the point of a ratchet, but it is worth knowing which of the
       // four is the one that will fire.
