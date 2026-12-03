@@ -344,9 +344,11 @@ curl -s -b jar.txt localhost:3001/shares \
 
 That is a 201 carrying the share's `id`, its `url`, the raw `token` and
 `expiresAt`. A dataset with no current cached summary gets a 409 instead. That
-includes a summary the dashboard is still showing, either because an upload, a
-sync or a stat correction has since marked it stale, or because the validator
-marked it suspicious and it was never stored:
+includes a summary the dashboard is still showing: an upload, a sync or a stat
+correction has since marked it stale, the validator marked it suspicious and it
+was never stored, or it has not been stored yet. The stream sends `done` before
+it writes the cache, so a link requested as soon as a summary finishes can get
+there first, and that is the one 409 a retry fixes:
 
 ```json
 {"error":{"code":"SUMMARY_NOT_CACHED","message":"Generate an AI summary first, no cached summary exists for this dataset"}}
