@@ -215,6 +215,43 @@ describe('err serializer', () => {
     expect(err.constraint_name).toBe('users_email_key');
   });
 
+  // drizzle wraps the Postgres error as cause, which the stock serializer skips,
+  // so before the lift every failed query logged without its code.
+  it('lifts the code and constraint off a wrapped postgres error, not its detail', () => {
+    const pgError = Object.assign(
+      new Error('insert or update on table "ai_summaries" violates foreign key constraint "ai_summaries_dataset_id_fk"'),
+      {
+        code: '23503',
+        constraint_name: 'ai_summaries_dataset_id_fk',
+        table_name: 'ai_summaries',
+        column_name: 'dataset_id',
+        detail: 'Key (dataset_id)=(9184) is not present in table "datasets".',
+      },
+    );
+    const out = emitErr(new DrizzleQueryError(sql, [7, 9184, summary], pgError));
+    const err = out.err as Record<string, unknown>;
+
+    expect(err.code).toBe('23503');
+    expect(err.constraint_name).toBe('ai_summaries_dataset_id_fk');
+    expect(err.table_name).toBe('ai_summaries');
+    expect(err.column_name).toBe('dataset_id');
+    expect(serialized(out)).not.toContain('9184');
+    expect(serialized(out)).not.toContain('Okafor');
+  });
+
+  // A PL/pgSQL failure quotes the statement it was running, literals included.
+  it('drops where and internal_query from a postgres error logged directly', () => {
+    const pgError = Object.assign(new Error('division by zero'), {
+      code: '22012',
+      where: "SQL statement \"select 41900 / 0 from orgs where name = 'Okafor Landscaping'\"",
+      internal_query: "select 41900 / 0 from orgs where name = 'Okafor Landscaping'",
+    });
+    const out = emitErr(pgError);
+
+    expect((out.err as Record<string, unknown>).code).toBe('22012');
+    expect(serialized(out)).not.toContain('Okafor');
+  });
+
   it('leaves an ordinary error as the stock serializer writes it', () => {
     const plain = new Error('Redis connection refused');
     const out = emitErr(plain);
