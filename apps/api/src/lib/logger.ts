@@ -26,6 +26,10 @@ function isQueryError(e: unknown): e is Error & { query: string; params: unknown
   );
 }
 
+// postgres.js fields that name where a failure happened without quoting a value.
+// detail, where and internal_query can quote row values, so they are not here.
+const pgIdentifierFields = ['code', 'constraint_name', 'table_name', 'column_name'] as const;
+
 // drizzle's DrizzleQueryError writes every bound parameter into its message and
 // keeps them on `params`, so a failed ai_summaries insert logs the summary text.
 // Postgres's own `detail` quotes the conflicting key value. The SQL is
@@ -42,11 +46,20 @@ export function serializeErr(err: unknown): unknown {
       const raw = e.message;
       if (typeof record.message === 'string') record.message = record.message.replace(raw, () => scrubbed);
       if (typeof record.stack === 'string') record.stack = record.stack.replace(raw, () => scrubbed);
+
+      // drizzle wraps the Postgres error as cause, and the stock serializer
+      // skips cause, so its code would otherwise never reach the log.
+      const pg = e.cause as Record<string, unknown> | undefined;
+      for (const field of pgIdentifierFields) {
+        if (typeof pg?.[field] === 'string' && record[field] === undefined) record[field] = pg[field];
+      }
     }
     e = (e as { cause?: unknown }).cause;
   }
   delete record.params;
   delete record.detail;
+  delete record.where;
+  delete record.internal_query;
   return record;
 }
 
