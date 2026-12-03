@@ -28,12 +28,22 @@ export interface ValidateOptions {
   tolerancePercent?: number;
   warningThreshold?: number;
   suspiciousThreshold?: number;
+  // The business context and industry benchmarks exactly as the prompt carried
+  // them. The model is told to compare against the benchmarks, so their figures
+  // are quotable.
+  referenceText?: string;
 }
 
 // suffix negative-lookahead prevents "b" in "but" being read as a billion-suffix
 const CURRENCY_RE = /\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmMbB])(?![a-zA-Z]))?/g;
 const PERCENT_RE = /(\d+(?:\.\d+)?)\s*%/g;
+// The low end of "3-9%", which PERCENT_RE misses because only the high end has the sign.
+const RANGE_LOW_RE = /(\d+(?:\.\d+)?)\s*-\s*(?=\d+(?:\.\d+)?\s*%)/g;
 const SUFFIX_MULT: Record<string, number> = { k: 1e3, K: 1e3, m: 1e6, M: 1e6, b: 1e9, B: 1e9 };
+
+// The prompt prints most figures to the whole dollar or the tenth of a percent,
+// and below $25 or 2.5% that rounding alone is more than the 2% tolerance.
+const HALF_PRINTED_UNIT = { currency: 0.5, percent: 0.05 } as const;
 
 interface AllowedSets {
   currency: number[];
@@ -59,7 +69,8 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
   // Trend, Anomaly and CategoryBreakdown values negative-capable for the first
   // time, and 4 of ~20 call sites had remembered to strip the sign themselves.
   const addC = (n: number) => sets.currency.push(Math.abs(n));
-  const addP = (n: number) => sets.percent.push(n);
+  // Same for PERCENT_RE, which starts at the digit, and a margin can be negative.
+  const addP = (n: number) => sets.percent.push(Math.abs(n));
 
   switch (stat.statType) {
     case StatType.Total:
@@ -75,7 +86,6 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
       addC(stat.details.firstValue);
       addC(stat.details.lastValue);
       addP(stat.details.growthPercent);
-      addP(Math.abs(stat.details.growthPercent));
       return;
     case StatType.Anomaly:
       addC(stat.value);
@@ -94,15 +104,12 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
       addC(stat.details.currentRevenue);
       addC(stat.details.priorRevenue);
       addP(stat.details.changePercent);
-      addP(Math.abs(stat.details.changePercent));
       return;
     case StatType.MarginTrend:
       addP(stat.details.recentMarginPercent);
       addP(stat.details.priorMarginPercent);
       addP(stat.details.revenueGrowthPercent);
       addP(stat.details.expenseGrowthPercent);
-      addP(Math.abs(stat.details.revenueGrowthPercent));
-      addP(Math.abs(stat.details.expenseGrowthPercent));
       return;
     case StatType.SeasonalProjection:
       addC(stat.details.projectedAmount);
@@ -130,10 +137,12 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
       // currency tokens the LLM is expected to quote. `gap` is not pushed
       // separately, it's already expressible as |breakEvenRevenue - currentRevenue|
       // via the pairwise-sum loop below. Pushing it would mask the tolerance
-      // check. marginPercent is already covered by MarginTrend classification.
+      // check. marginPercent is printed on this line, and the MarginTrend it
+      // comes from can lose its prompt slot while this stat keeps one.
       addC(stat.details.breakEvenRevenue);
       addC(stat.details.monthlyFixedCosts);
       addC(stat.details.currentMonthlyRevenue);
+      addP(stat.details.marginPercent);
       return;
     case StatType.CashForecast:
       // startingBalance and each projected balance anchor the chart's prose
@@ -146,10 +155,43 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
       // Deliberately NOT pushed: slope, intercept (regression coefficients the
       // LLM should not quote, a fabricated slope is a real hallucination).
       return;
+    case StatType.CategoryVariance:
+      // |actual - planned| comes from the pairwise loop below.
+      addC(stat.details.plannedMonthly);
+      addC(stat.details.actualMonthly);
+      addP(stat.details.variancePercent);
+      return;
+    case StatType.CustomerConcentration:
+      // Not stat.value, which holds the share rather than a dollar figure.
+      addP(stat.details.sharePercent);
+      addC(stat.details.topCustomerRevenue);
+      addC(stat.details.totalRevenue);
+      if (stat.details.unattributedRevenue > 0) addC(stat.details.unattributedRevenue);
+      return;
+    case StatType.TaxSetAside:
+      addP(stat.details.ratePercent);
+      addC(stat.details.setAside);
+      addC(stat.details.netProfit);
+      addC(stat.details.revenue);
+      addC(stat.details.expenses);
+      return;
+    default: {
+      // A new stat type fails to compile here until its printed figures are listed.
+      const exhaustive: never = stat;
+      return exhaustive;
+    }
   }
 }
 
-function buildAllowedSets(stats: ComputedStat[]): AllowedSets {
+// Figures inside text the prompt printed rather than computed. These never join
+// the pairwise sums, a benchmark plus a stat total is not a figure anyone printed.
+function addPrintedFigures(text: string, sets: AllowedSets): void {
+  for (const m of text.matchAll(CURRENCY_RE)) sets.currency.push(parseCurrency(m));
+  for (const m of text.matchAll(PERCENT_RE)) sets.percent.push(parseFloat(m[1]!));
+  for (const m of text.matchAll(RANGE_LOW_RE)) sets.percent.push(parseFloat(m[1]!));
+}
+
+function buildAllowedSets(stats: ComputedStat[], referenceText: string): AllowedSets {
   const sets: AllowedSets = { currency: [], percent: [] };
   for (const s of stats) classifyStatNumbers(s, sets);
 
@@ -177,18 +219,26 @@ function buildAllowedSets(stats: ComputedStat[]): AllowedSets {
     }
   }
 
+  const printed: AllowedSets = { currency: [], percent: [] };
+  for (const s of stats) {
+    // The stat line prints the owner's own names, and a name can hold a figure ("Tips 15%").
+    if (s.category) addPrintedFigures(s.category, printed);
+    if (s.statType === StatType.CustomerConcentration) addPrintedFigures(s.details.topCustomer, printed);
+  }
+  addPrintedFigures(referenceText, printed);
+
   return {
-    currency: [...derived],
-    percent: [...new Set(sets.percent)],
+    currency: [...new Set([...derived, ...printed.currency])],
+    percent: [...new Set([...sets.percent, ...printed.percent])],
   };
 }
 
-function isAllowed(candidate: number, allowed: number[], tolerancePercent: number): boolean {
+function isAllowed(candidate: number, allowed: number[], tolerancePercent: number, halfUnit: number): boolean {
   for (const a of allowed) {
-    if (a === 0 && candidate === 0) return true;
-    if (a === 0) continue;
-    const relDiff = (Math.abs(candidate - a) / Math.abs(a)) * 100;
-    if (relDiff <= tolerancePercent) return true;
+    const diff = Math.abs(candidate - a);
+    // 0.8 - 0.75 is 0.050000000000000044, so a tie the prompt rounded lands just past the half unit.
+    if (diff <= halfUnit + 1e-9) return true;
+    if (a !== 0 && (diff / Math.abs(a)) * 100 <= tolerancePercent) return true;
   }
   return false;
 }
@@ -202,14 +252,14 @@ export function validateSummary(
   const warningThreshold = options.warningThreshold ?? 1;
   const suspiciousThreshold = options.suspiciousThreshold ?? 3;
 
-  const allowed = buildAllowedSets(stats);
+  const allowed = buildAllowedSets(stats, options.referenceText ?? '');
   const unmatched: UnmatchedNumber[] = [];
   let numbersChecked = 0;
 
   for (const match of summary.matchAll(CURRENCY_RE)) {
     const value = parseCurrency(match);
     numbersChecked++;
-    if (!isAllowed(value, allowed.currency, tolerancePercent)) {
+    if (!isAllowed(value, allowed.currency, tolerancePercent, HALF_PRINTED_UNIT.currency)) {
       unmatched.push({
         raw: match[0],
         value,
@@ -222,7 +272,7 @@ export function validateSummary(
   for (const match of summary.matchAll(PERCENT_RE)) {
     const value = parseFloat(match[1]!);
     numbersChecked++;
-    if (!isAllowed(value, allowed.percent, tolerancePercent)) {
+    if (!isAllowed(value, allowed.percent, tolerancePercent, HALF_PRINTED_UNIT.percent)) {
       unmatched.push({
         raw: match[0],
         value,

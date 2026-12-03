@@ -23,6 +23,7 @@ interface FinalizeStreamSummaryInput {
   promptVersion: string;
   fullText: string;
   promptedStats: ComputedStat[];
+  referenceText: string;
   metadata: ReturnType<typeof transparencyMetadataSchema.parse>;
   client?: typeof db | DbTransaction;
 }
@@ -35,6 +36,7 @@ export async function finalizeStreamSummary({
   promptVersion,
   fullText,
   promptedStats: pipelineStats,
+  referenceText,
   metadata,
   client,
 }: FinalizeStreamSummaryInput): Promise<void> {
@@ -70,7 +72,7 @@ export async function finalizeStreamSummary({
     });
   }
 
-  const validationReport = validateSummary(fullText, pipelineStats);
+  const validationReport = validateSummary(fullText, pipelineStats, { referenceText });
   if (validationReport.status === 'clean') {
     logger.info(
       {

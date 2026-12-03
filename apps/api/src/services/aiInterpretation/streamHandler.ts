@@ -93,7 +93,7 @@ export async function streamToSSE(
     return { ok: false };
   }
 
-  const { promptInput, validatedMetadata, promptVersion, promptedStats } = prepared;
+  const { promptInput, validatedMetadata, promptVersion, promptedStats, referenceText } = prepared;
 
   const streamStart = Date.now();
   const textPolicy = new StreamTextPolicy(
@@ -142,6 +142,7 @@ export async function streamToSSE(
       promptVersion,
       fullText: result.fullText,
       promptedStats,
+      referenceText,
       metadata: validatedMetadata,
       client,
     });

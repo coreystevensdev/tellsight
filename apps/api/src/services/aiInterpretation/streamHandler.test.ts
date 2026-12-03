@@ -128,6 +128,7 @@ describe('streamToSSE', () => {
       user: 'test user prompt',
       metadata: defaultMetadata,
       promptedStats: [],
+      referenceText: 'test business context and benchmarks',
     });
     mockValidateSummary.mockReturnValue({
       status: 'clean',
@@ -464,6 +465,25 @@ describe('streamToSSE', () => {
     await streamToSSE(res, 1, 1, 99);
 
     expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  // The prompt tells the model to compare against the benchmarks, so the
+  // validator has to see the same text or every comparison reads as invented.
+  it('validates against the business context and benchmarks the prompt carried', async () => {
+    mockStreamInterpretation.mockImplementation(
+      async (_prompt: string, onText: (d: string) => void) => {
+        onText('Most restaurants net 3-9%.');
+        return { fullText: 'Most restaurants net 3-9%.', usage: { inputTokens: 100, outputTokens: 20 } };
+      },
+    );
+
+    const { res } = createMockRes();
+    const { streamToSSE } = await import('./streamHandler.js');
+    await streamToSSE(res, 1, 1, 99);
+
+    expect(mockValidateSummary).toHaveBeenCalledWith('Most restaurants net 3-9%.', [], {
+      referenceText: 'test business context and benchmarks',
+    });
   });
 
   describe('caching by validation status', () => {
@@ -1049,6 +1069,7 @@ describe('AI latency instrumentation (NFR2, NFR3)', () => {
       user: 'test user prompt',
       metadata: defaultMetadata,
       promptedStats: [],
+      referenceText: 'test business context and benchmarks',
     });
     mockValidateSummary.mockReturnValue({
       status: 'clean',

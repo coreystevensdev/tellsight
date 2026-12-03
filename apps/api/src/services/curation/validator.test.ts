@@ -143,6 +143,58 @@ describe('validateSummary', () => {
     expect(report.unmatchedNumbers[0]!.value).toBe(60000);
   });
 
+  // At these sizes the rounding the prompt applied is bigger than 2%.
+  it('accepts figures the prompt rounded to a whole dollar or a tenth of a percent', () => {
+    const stats = [totalStat(2.75), breakdown(117.3, 0.83, 117.3)];
+
+    expect(validateSummary('The smallest fee was $3, 0.8% of spending.', stats).unmatchedNumbers).toEqual([]);
+    expect(
+      validateSummary('Fees ran $4, 0.7% of spending.', stats).unmatchedNumbers.map((u) => u.value),
+    ).toEqual([4, 0.7]);
+  });
+
+  // toFixed(1) prints 0.75 as "0.8", and 0.8 - 0.75 is 0.050000000000000044.
+  it('accepts a percentage the prompt rounded up from an exact tie', () => {
+    const report = validateSummary('Acme Corp was 0.8% of spending.', [breakdown(75, 0.75, 10_000)]);
+
+    expect(report.unmatchedNumbers).toEqual([]);
+  });
+
+  it('accepts a figure inside a category name the stat line printed', () => {
+    const tips: ComputedStat = {
+      statType: StatType.Total,
+      category: 'Tips 15%',
+      value: 4800,
+      sampleSize: 52,
+      details: { scope: 'category', count: 52 },
+    };
+
+    expect(validateSummary('Tips 15% came to $4,800 this year.', [tips]).status).toBe('clean');
+  });
+
+  it("accepts a figure inside the top customer's name", () => {
+    const concentration: ComputedStat = {
+      statType: StatType.CustomerConcentration,
+      category: null,
+      value: 61.2,
+      sampleSize: 12,
+      details: {
+        topCustomer: '$5 Pizza Co',
+        topCustomerRevenue: 61_200,
+        sharePercent: 61.2,
+        totalRevenue: 100_000,
+        attributedRevenue: 100_000,
+        unattributedRevenue: 0,
+        customerCount: 4,
+        monthsCovered: 12,
+      },
+    };
+
+    const report = validateSummary('$5 Pizza Co brought in 61.2% of revenue, $61,200 of $100,000.', [concentration]);
+
+    expect(report.unmatchedNumbers).toEqual([]);
+  });
+
   it('flags percentages not present in the stats', () => {
     const stats = [breakdown(520000, 83, 629000)];
     const summary = 'Acme is 95% of your revenue this year.';
@@ -321,9 +373,7 @@ describe('validateSummary, BreakEven coverage', () => {
     expect(report.status).toBe('clean');
   });
 
-  it('does NOT flag marginPercent, covered by MarginTrend classification, not BreakEven', () => {
-    // marginPercent goes through StatType.MarginTrend when both stats are present.
-    // Here we pair BreakEven with MarginTrend so the percent lands in the allowed-set.
+  it('does NOT flag marginPercent when MarginTrend is prompted beside it', () => {
     const marginTrend: ComputedStat = {
       statType: StatType.MarginTrend,
       category: null,
@@ -342,6 +392,16 @@ describe('validateSummary, BreakEven coverage', () => {
 
     const report = validateSummary(summary, stats);
     expect(report.status).toBe('clean');
+  });
+
+  // The break-even line prints the margin itself, and MarginTrend can lose its
+  // prompt slot to the topN cap while break-even keeps one.
+  it('does NOT flag the marginPercent its own line printed when MarginTrend was not prompted', () => {
+    const report = validateSummary('At your 20% margin, break-even is $75,000/mo.', [
+      breakEvenStat(75_000, 15_000, 50_000, 20),
+    ]);
+
+    expect(report.unmatchedNumbers).toEqual([]);
   });
 
   it('flags a currency amount that matches nothing in the break-even allowed-set', () => {
@@ -685,5 +745,24 @@ describe('validateSummary, negative stat values', () => {
       negatives,
     );
     expect(res.unmatchedNumbers).toEqual([]);
+  });
+
+  it('accepts a negative margin quoted with its sign, which PERCENT_RE drops', () => {
+    const margin: ComputedStat = {
+      statType: StatType.MarginTrend,
+      category: null,
+      value: -2.7,
+      comparison: 1.6,
+      sampleSize: 3,
+      details: {
+        recentMarginPercent: -2.7,
+        priorMarginPercent: 1.6,
+        direction: 'shrinking',
+        revenueGrowthPercent: 0.5,
+        expenseGrowthPercent: 4.8,
+      },
+    };
+
+    expect(validateSummary('Your margin slipped to -2.7% from 1.6%.', [margin]).unmatchedNumbers).toEqual([]);
   });
 });

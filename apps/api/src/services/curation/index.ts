@@ -140,7 +140,12 @@ export async function runFullPipeline(
     : null;
 
   const { scoredPool } = await runCurationPipeline(orgId, datasetId, undefined, financials);
-  const { system, user, metadata, promptedStats } = assemblePrompt(scoredPool, datasetId, undefined, businessProfile);
+  const { system, user, metadata, promptedStats, referenceText } = assemblePrompt(
+    scoredPool,
+    datasetId,
+    undefined,
+    businessProfile,
+  );
 
   const validatedMetadata = transparencyMetadataSchema.parse(metadata);
 
@@ -190,7 +195,7 @@ export async function runFullPipeline(
     );
   }
 
-  const report = validateSummary(content, pipelineStats);
+  const report = validateSummary(content, pipelineStats, { referenceText });
   if (report.status === 'clean') {
     logger.info(
       { orgId, datasetId, numbersChecked: report.numbersChecked },
