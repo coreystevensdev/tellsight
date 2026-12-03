@@ -50,7 +50,8 @@ const SUFFIX_MULT: Record<string, number> = {
   billion: 1e9,
 };
 
-// Half the prompt's rounding unit, which is more than 2% of anything under $25 or 2.5%.
+// Half the prompt's whole-dollar and tenth-of-a-percent rounding, more than 2% below $25 or 2.5%.
+// Average and Anomaly print cents, so for those this is looser than their rounding needs.
 const HALF_PRINTED_UNIT = { currency: 0.5, percent: 0.05 } as const;
 
 interface AllowedSets {
