@@ -263,8 +263,8 @@ describe('streamToSSE', () => {
       numbersChecked: 5,
       allowedValueCount: 12,
       unmatchedNumbers: [
-        { raw: '$87,000', value: 87000, kind: 'currency', context: 'Q3 revenue was $87,000' },
-        { raw: '42%', value: 42, kind: 'percent', context: 'margin hit 42%' },
+        { raw: '$87,000', value: 87000, kind: 'currency' },
+        { raw: '42%', value: 42, kind: 'percent' },
       ],
     });
 
@@ -503,9 +503,9 @@ describe('streamToSSE', () => {
         numbersChecked: 3,
         allowedValueCount: 12,
         unmatchedNumbers: [
-          { raw: '$87,000', value: 87000, kind: 'currency', context: 'Revenue reached $87,000' },
-          { raw: '42%', value: 42, kind: 'percent', context: 'on a 42% margin' },
-          { raw: '19%', value: 19, kind: 'percent', context: 'cut payroll by 19%' },
+          { raw: '$87,000', value: 87000, kind: 'currency' },
+          { raw: '42%', value: 42, kind: 'percent' },
+          { raw: '19%', value: 19, kind: 'percent' },
         ],
       });
 
@@ -542,7 +542,7 @@ describe('streamToSSE', () => {
         allowedValueCount: 12,
         unmatchedNumbers:
           status === 'warnings'
-            ? [{ raw: '$87,000', value: 87000, kind: 'currency', context: 'reached $87,000' }]
+            ? [{ raw: '$87,000', value: 87000, kind: 'currency' }]
             : [],
       });
 

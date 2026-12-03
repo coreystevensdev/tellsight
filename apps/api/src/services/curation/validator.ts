@@ -14,11 +14,12 @@ import { statInstanceId } from './computation.js';
 import type { ComputedStat } from './types.js';
 import { StatType } from './types.js';
 
+// Logged and sent with the flagged event, whose metadata the admin events table prints
+// in full, so it carries the figure and none of the summary around it.
 export interface UnmatchedNumber {
   raw: string;
   value: number;
   kind: 'currency' | 'percent';
-  context: string;
 }
 
 export interface ValidationReport {
@@ -67,12 +68,6 @@ function visibleText(summary: string): string {
     .replace(statTagOpenFragment(), '')
     .replace(citeTagOpenFragment(), '')
     .replace(citeClosingTagOpenFragment(), '');
-}
-
-function contextSnippet(text: string, index: number, radius = 40): string {
-  const start = Math.max(0, index - radius);
-  const end = Math.min(text.length, index + radius);
-  return text.slice(start, end).replace(/\s+/g, ' ').trim();
 }
 
 function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
@@ -274,12 +269,7 @@ export function validateSummary(
     const value = parseCurrency(match);
     numbersChecked++;
     if (!isAllowed(value, allowed.currency, tolerancePercent, HALF_PRINTED_UNIT.currency)) {
-      unmatched.push({
-        raw: match[0],
-        value,
-        kind: 'currency',
-        context: contextSnippet(text, match.index ?? 0),
-      });
+      unmatched.push({ raw: match[0], value, kind: 'currency' });
     }
   }
 
@@ -287,12 +277,7 @@ export function validateSummary(
     const value = parseFloat(match[1]!);
     numbersChecked++;
     if (!isAllowed(value, allowed.percent, tolerancePercent, HALF_PRINTED_UNIT.percent)) {
-      unmatched.push({
-        raw: match[0],
-        value,
-        kind: 'percent',
-        context: contextSnippet(text, match.index ?? 0),
-      });
+      unmatched.push({ raw: match[0], value, kind: 'percent' });
     }
   }
 

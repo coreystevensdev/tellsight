@@ -206,13 +206,12 @@ describe('validateSummary', () => {
     expect(report.unmatchedNumbers[0]!.value).toBe(95);
   });
 
-  it('captures context around each unmatched number for debugging', () => {
-    const stats = [totalStat(100000)];
+  it('reports an unmatched figure without the summary text around it', () => {
     const summary = 'This month we hit a milestone of $87,500 in recurring revenue.';
 
-    const report = validateSummary(summary, stats);
+    const report = validateSummary(summary, [totalStat(100000)]);
 
-    expect(report.unmatchedNumbers[0]!.context).toContain('$87,500');
+    expect(report.unmatchedNumbers).toEqual([{ raw: '$87,500', value: 87500, kind: 'currency' }]);
   });
 
   it('handles multi-stat fixtures (Acme scenario end-to-end)', () => {
