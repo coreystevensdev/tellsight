@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ANALYTICS_EVENTS } from 'shared/constants';
 import { trackClientEvent } from '@/lib/analytics';
 
@@ -13,8 +13,12 @@ export function useCreateShareLink() {
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [clipboardFailed, setClipboardFailed] = useState(false);
+  // Bumped by every createLink and forgetLink, so only the newest request may set state.
+  const latestRequest = useRef(0);
 
   const createLink = useCallback(async (datasetId: number): Promise<boolean> => {
+    const request = ++latestRequest.current;
+    const isSuperseded = () => request !== latestRequest.current;
     setStatus('creating');
     setShareUrl(null);
     setErrorMsg(null);
@@ -35,6 +39,7 @@ export function useCreateShareLink() {
 
       if (!res.ok) {
         const body = await res.json().catch(() => null);
+        if (isSuperseded()) return false;
         if (body?.error?.code === 'SUMMARY_NOT_CACHED') {
           setStatus('no_summary');
           return false;
@@ -43,11 +48,13 @@ export function useCreateShareLink() {
       }
 
       const { data } = (await res.json()) as { data: { url: string } };
+      trackClientEvent(ANALYTICS_EVENTS.SHARE_LINK_CREATED, { datasetId });
+      // Counted even when superseded, since the row exists either way.
+      if (isSuperseded()) return false;
 
       // commit the URL before attempting clipboard, the share exists in the DB
       setShareUrl(data.url);
       setStatus('done');
-      trackClientEvent(ANALYTICS_EVENTS.SHARE_LINK_CREATED, { datasetId });
 
       try {
         await navigator.clipboard.writeText(data.url);
@@ -58,6 +65,7 @@ export function useCreateShareLink() {
       }
     } catch (err) {
       clearTimeout(timer);
+      if (isSuperseded()) return false;
       setErrorMsg(err instanceof Error ? err.message : 'Could not create the share link.');
       setStatus('error');
       return false;
@@ -76,6 +84,7 @@ export function useCreateShareLink() {
   }, []);
 
   const forgetLink = useCallback(() => {
+    latestRequest.current++;
     setStatus('idle');
     setShareUrl(null);
     setErrorMsg(null);

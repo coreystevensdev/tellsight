@@ -123,4 +123,26 @@ describe('useDashboardSharing, copy link', () => {
 
     expect(screen.queryByText(/needs a saved, up-to-date summary/)).toBeNull();
   });
+
+  it.each([
+    ['a link', CREATED],
+    ['a missing summary', NOT_CACHED],
+    ['a failed request', new TypeError('Failed to fetch')],
+  ])('ignores %s that comes back after the dataset changed', async (_, outcome) => {
+    const request = Promise.withResolvers<Response>();
+    fetchSpy.mockReturnValueOnce(request.promise);
+    refuseClipboard();
+    const { rerender } = render(<Harness {...DASHBOARD} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+
+    rerender(<Harness {...DASHBOARD} datasetId={6} />);
+    await act(async () => {
+      if (outcome instanceof Error) request.reject(outcome);
+      else request.resolve(outcome);
+    });
+
+    expect(writeText).not.toHaveBeenCalled();
+    // Every message ShareOptions shows is a status region, the field's included.
+    expect(screen.queryAllByRole('status')).toHaveLength(0);
+  });
 });
