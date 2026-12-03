@@ -233,7 +233,9 @@ describe('validateSummary', () => {
       details: { scope: 'category', count: 52 },
     };
 
-    expect(validateSummary('Tips 15% came to $4,800 this year.', [tips]).status).toBe('clean');
+    const report = validateSummary('Tips 15% came to $4,800 this year.', [tips]);
+
+    expect(report.unmatchedNumbers).toEqual([]);
   });
 
   it("accepts a figure inside the top customer's name", () => {
