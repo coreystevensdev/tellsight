@@ -7,6 +7,7 @@ vi.mock('@/lib/analytics', () => ({
 }));
 
 import { ShareOptions } from '@/app/dashboard/ShareOptions';
+import { trackClientEvent } from '@/lib/analytics';
 import { useDashboardSharing } from './useDashboardSharing';
 
 const LINK = 'https://tellsight.example/share/k3y';
@@ -24,6 +25,7 @@ let fetchSpy: MockInstance<typeof fetch>;
 
 beforeEach(() => {
   writeText.mockReset().mockResolvedValue(undefined);
+  vi.mocked(trackClientEvent).mockClear();
   fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(CREATED);
 });
 
@@ -150,10 +152,10 @@ describe('useDashboardSharing, copy link', () => {
   });
 
   it.each([
-    ['a link', CREATED],
-    ['a missing summary', NOT_CACHED],
-    ['a failed request', new TypeError('Failed to fetch')],
-  ])('ignores %s that comes back after the dataset changed', async (_, outcome) => {
+    ['a link', CREATED, [['share_link.created', { datasetId: 5 }]]],
+    ['a missing summary', NOT_CACHED, []],
+    ['a failed request', new TypeError('Failed to fetch'), []],
+  ])('ignores %s that comes back after the dataset changed', async (_, outcome, tracked) => {
     const request = Promise.withResolvers<Response>();
     fetchSpy.mockReturnValueOnce(request.promise);
     refuseClipboard();
@@ -169,6 +171,8 @@ describe('useDashboardSharing, copy link', () => {
     expect(writeText).not.toHaveBeenCalled();
     // Every message ShareOptions shows is a status region, the field's included.
     expect(screen.queryAllByRole('status')).toHaveLength(0);
+    // A superseded link was still made, so it counts.
+    expect(vi.mocked(trackClientEvent).mock.calls).toEqual(tracked);
   });
 
   it('ignores a second-click copy that lands after the dataset changed', async () => {
