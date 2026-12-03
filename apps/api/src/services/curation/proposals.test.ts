@@ -173,7 +173,7 @@ describe('generateProposals', () => {
     expect(result).toHaveLength(1);
     expect(result[0]!.title).toBe('Good finding');
     expect(logger.info).toHaveBeenCalledWith(
-      expect.objectContaining({ outOfScope: ['not-a-real-stat-id'] }),
+      expect.objectContaining({ outOfScopeCount: 1 }),
       expect.any(String),
     );
   });
@@ -207,9 +207,34 @@ describe('generateProposals', () => {
 
     expect(result).toHaveLength(1);
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ input: '"oops"' }),
+      expect.objectContaining({ inputType: 'string' }),
       'record_proposal call had a non-object input',
     );
+  });
+
+  it('logs which field a rejected call got wrong without logging what the model wrote', async () => {
+    mockGenerateWithTools.mockResolvedValue([
+      toolCall(
+        validInput({
+          title: 'Hartwell Catering is 41% of revenue',
+          explanation: 'Hartwell Catering paid $18,400 of the $44,900 total.',
+          facet: 42,
+        }),
+      ),
+    ]);
+
+    await generateProposals(insights, DATASET_ID, null, NOW);
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inputType: 'object',
+        fieldTypes: expect.objectContaining({ facet: 'number', title: 'string' }),
+      }),
+      'record_proposal call had a non-string facet',
+    );
+    const logged = JSON.stringify(vi.mocked(logger.warn).mock.calls);
+    expect(logged).not.toContain('Hartwell');
+    expect(logged).not.toContain('18,400');
   });
 
   it('drops a call whose facet is not a string', async () => {
@@ -414,9 +439,30 @@ describe('generateProposals', () => {
     await generateProposals(insights, DATASET_ID, null, NOW);
 
     expect(logger.info).toHaveBeenCalledWith(
-      expect.objectContaining({ keptEvidence: [[trendId]] }),
+      expect.objectContaining({ keptEvidence: [['trend']] }),
       'agent proposal generation complete',
     );
+  });
+
+  // The instance id embeds the stat's category, which is the tenant's own label,
+  // so a kept proposal logs the stat type it cited rather than the id.
+  it('logs no proposal text, subject or category label from a run', async () => {
+    mockGenerateWithTools.mockResolvedValue([
+      toolCall(validInput({ title: 'Sales are trending up', subject: 'sales' })),
+      toolCall(validInput({ title: 'Sales are trending up again', subject: 'sales' })),
+    ]);
+
+    await generateProposals(insights, DATASET_ID, null, NOW);
+
+    const logged = JSON.stringify([
+      vi.mocked(logger.info).mock.calls,
+      vi.mocked(logger.warn).mock.calls,
+    ]);
+    expect(logged).toContain('agent proposal dropped: duplicate within batch');
+    expect(logged).not.toContain(trendId);
+    expect(logged).not.toContain('Sales');
+    expect(logged).not.toContain('trending up');
+    expect(logged).not.toContain('trend:sales');
   });
 
   it('reports the tool-call count even when every proposal is dropped', async () => {
@@ -530,8 +576,9 @@ describe('generateProposals', () => {
 
     expect(result).toHaveLength(0);
     expect(logger.info).toHaveBeenCalledWith(
-      expect.objectContaining({ outOfScope: [belowFloorId] }),
+      expect.objectContaining({ outOfScopeCount: 1 }),
       expect.any(String),
     );
+    expect(JSON.stringify(vi.mocked(logger.info).mock.calls)).not.toContain(belowFloorId);
   });
 });

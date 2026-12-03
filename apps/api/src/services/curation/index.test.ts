@@ -56,6 +56,7 @@ vi.mock('../aiInterpretation/claudeClient.js', () => ({
 }));
 
 import { dataRowsQueries, aiSummariesQueries, statCorrectionsQueries, categoryPlansQueries } from '../../db/queries/index.js';
+import { logger } from '../../lib/logger.js';
 import { generateInterpretation } from '../aiInterpretation/claudeClient.js';
 import { runCurationPipeline, runFullPipeline } from './index.js';
 
@@ -354,6 +355,35 @@ describe('runFullPipeline', () => {
 
     const storeCall = vi.mocked(aiSummariesQueries.storeSummary).mock.calls[0]!;
     expect(storeCall[0]).toMatchObject({ content: result.content });
+  });
+
+  it('logs how many refs and figures failed, not the ids or numbers the model wrote', async () => {
+    vi.mocked(aiSummariesQueries.getCachedSummary).mockResolvedValue(undefined as never);
+    vi.mocked(dataRowsQueries.getRowsByDataset).mockResolvedValue(fixtureRows as never);
+    vi.mocked(aiSummariesQueries.storeSummary).mockResolvedValue({} as never);
+    vi.mocked(generateInterpretation).mockResolvedValue(
+      'Westgate Bakery brought in $991,234 <stat id="WestgateBakery"/> ' +
+        '<cite id="1:breakdown:Westgate Bakery:0"/>.',
+    );
+
+    await runFullPipeline(1, 1);
+
+    const warnings = vi.mocked(logger.warn).mock.calls;
+    expect(warnings).toContainEqual([
+      expect.objectContaining({ invalidRefCount: 1 }),
+      'AI summary referenced unknown stat IDs, stripped before cache',
+    ]);
+    expect(warnings).toContainEqual([
+      expect.objectContaining({ invalidRefCount: 1 }),
+      'AI summary referenced unknown stat instance IDs, stripped before cache',
+    ]);
+    expect(warnings).toContainEqual([
+      expect.objectContaining({ unmatchedCount: 1 }),
+      'AI summary validation flagged unmatched numbers',
+    ]);
+    const logged = JSON.stringify(warnings);
+    expect(logged).not.toContain('Westgate');
+    expect(logged).not.toContain('991,234');
   });
 
   // AC: "given an approved correction, when runFullPipeline runs for that org,

@@ -79,7 +79,7 @@ export async function resolveAlertParagraph(data: SendJobData): Promise<string> 
         {
           orgId: data.orgId,
           datasetId: data.datasetId,
-          invalidRefs: citeReport.invalidRefs,
+          invalidRefCount: citeReport.invalidRefs.length,
           promptVersion: ALERT_PROMPT_VERSION,
         },
         'AI summary referenced unknown stat instance IDs, stripped before cache',
