@@ -527,11 +527,32 @@ describe('validateSummary, tags in the summary', () => {
     expect(report.unmatchedNumbers.map((u) => u.value)).toEqual([9999]);
   });
 
-  it('ignores a tag the stream cut off at the end', () => {
+  it('checks the prose after a cite tag that never closes, which the share page prints', () => {
+    const summary = 'Revenue rose 12% in March. <cite id="x\nProfit hit $9.9M and margins doubled to 41%.';
+    const report = validateSummary(summary, [trend(12, 40000, 44800)]);
+
+    expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual(['$9.9M', '41%']);
+  });
+
+  it('checks the prose after a stat tag that never closes', () => {
+    const report = validateSummary('Revenue rose 12%. <stat Profit hit $9.9M.', [trend(12, 40000, 44800)]);
+
+    expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual(['$9.9M']);
+  });
+
+  it('counts the figure in a cut-off id the model made up', () => {
     const report = validateSummary('Tips came to $4,800 this year. <cite id="7:total:Tips 20%', [tips]);
 
+    expect(report.unmatchedNumbers).toEqual([{ raw: '20%', value: 20, kind: 'percent' }]);
+    expect(report.numbersChecked).toBe(2);
+  });
+
+  it('allows a cut-off id the pipeline issued, since its figure comes from the category name', () => {
+    const tipsAt15: ComputedStat = { ...tips, category: 'Tips 15%' };
+    const report = validateSummary('Tips came to $4,800 this year. <cite id="7:total:Tips 15%', [tipsAt15]);
+
     expect(report.unmatchedNumbers).toEqual([]);
-    expect(report.numbersChecked).toBe(1);
+    expect(report.numbersChecked).toBe(2);
   });
 });
 

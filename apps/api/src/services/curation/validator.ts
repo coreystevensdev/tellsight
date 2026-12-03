@@ -1,13 +1,10 @@
 import {
   statTagCapture,
   statTagGlobal,
-  statTagOpenFragment,
   citeTagCapture,
   citeTagGlobal,
   citeClosingTagGlobal,
   citeTagEnclosedGlobal,
-  citeTagOpenFragment,
-  citeClosingTagOpenFragment,
   stripAllDisplayTags,
 } from 'shared/constants';
 import { statInstanceId } from './computation.js';
@@ -59,15 +56,6 @@ function parseCurrency(match: RegExpMatchArray): number {
   const base = parseFloat(match[1]!.replace(/,/g, ''));
   const suffix = match[2];
   return suffix ? base * SUFFIX_MULT[suffix]! : base;
-}
-
-// What the dashboard's stripDisplayTags leaves on screen. A cite id carries the category,
-// figures and all, and text the model wraps in a cite pair stays visible.
-function visibleText(summary: string): string {
-  return stripAllDisplayTags(summary)
-    .replace(statTagOpenFragment(), '')
-    .replace(citeTagOpenFragment(), '')
-    .replace(citeClosingTagOpenFragment(), '');
 }
 
 function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
@@ -261,7 +249,9 @@ export function validateSummary(
   const suspiciousThreshold = options.suspiciousThreshold ?? 3;
 
   const allowed = buildAllowedSets(stats, options.referenceText ?? '');
-  const text = visibleText(summary);
+  // The share page's own strip, which leaves a tag cut off at the end in place. The dashboard
+  // hides that tag, so what it shows is a prefix of this text.
+  const text = stripAllDisplayTags(summary);
   const unmatched: UnmatchedNumber[] = [];
   let numbersChecked = 0;
 
