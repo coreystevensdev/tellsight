@@ -199,7 +199,11 @@ describe('create', () => {
   });
 
   it('throws ConflictError when the org already has an active rule of that kind', async () => {
-    returningError = { code: '23505', constraint_name: 'idx_alert_rules_org_kind_active' };
+    // The shape drizzle actually throws: a wrapper whose own `code` is absent,
+    // with the driver's SQLSTATE on the cause. A flat { code } object is what
+    // these two tests used to assert against, and it is not reachable through
+    // this client, so both passed while the ConflictError path was dead.
+    returningError = { query: 'insert into alert_rules', cause: { code: '23505' } };
 
     await expect(
       create(10, 5, { kind: 'runway_runs_short', threshold: { months: 3 } }, db),
@@ -272,7 +276,11 @@ describe('update', () => {
   });
 
   it('throws ConflictError when the new kind collides with another active rule', async () => {
-    returningError = { code: '23505', constraint_name: 'idx_alert_rules_org_kind_active' };
+    // The shape drizzle actually throws: a wrapper whose own `code` is absent,
+    // with the driver's SQLSTATE on the cause. A flat { code } object is what
+    // these two tests used to assert against, and it is not reachable through
+    // this client, so both passed while the ConflictError path was dead.
+    returningError = { query: 'insert into alert_rules', cause: { code: '23505' } };
 
     await expect(
       update(10, 1, { kind: 'margin_drops', threshold: { percent: 10 } }, db),
