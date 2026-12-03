@@ -254,7 +254,8 @@ export function validateSummary(
   const suspiciousThreshold = options.suspiciousThreshold ?? 3;
 
   const allowed = buildAllowedSets(stats, options.referenceText ?? '');
-  // What the share page prints. The dashboard hides a cut-off final tag, so it shows a prefix.
+  // The share page's own strip, so a stored summary reads here as that page prints it.
+  // The dashboard also hides a cut-off final tag, so it shows a prefix of this.
   const text = stripAllDisplayTags(summary);
   const unmatched: UnmatchedNumber[] = [];
   let numbersChecked = 0;
