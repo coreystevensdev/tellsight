@@ -2,6 +2,7 @@ import type { SubscriptionTier } from '../../db/queries/subscriptions.js';
 import { aiSummariesQueries } from '../../db/queries/index.js';
 import type { db, DbTransaction } from '../../lib/db.js';
 import { logger } from '../../lib/logger.js';
+import { aiSummaryNotCachedTotal } from '../../lib/metrics.js';
 import { ANALYTICS_EVENTS } from 'shared/constants';
 import { findDirectiveLanguage } from 'shared/agent';
 import { trackEvent } from '../analytics/trackEvent.js';
@@ -123,6 +124,7 @@ export async function finalizeStreamSummary({
   // This reader already has it. Caching it would serve the same figures to every later view and
   // share link until the next upload, so leave it out and let the next request regenerate.
   if (validationReport.status === 'suspicious') {
+    aiSummaryNotCachedTotal.inc({ tier });
     logger.warn(
       {
         orgId,

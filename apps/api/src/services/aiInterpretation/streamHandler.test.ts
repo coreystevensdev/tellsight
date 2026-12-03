@@ -534,6 +534,58 @@ describe('streamToSSE', () => {
       expect(events).toContain('ai.summary_directive_language_flagged');
     });
 
+    async function notCachedCount(tier: string) {
+      const { registry } = await import('../../lib/metrics.js');
+      const metric = (await registry.getMetricsAsJSON()).find(
+        (m) => m.name === 'ai_summary_not_cached_total',
+      );
+      const samples = (metric?.values ?? []) as { labels: Record<string, string>; value: number }[];
+      return samples.find((v) => v.labels.tier === tier)?.value ?? 0;
+    }
+
+    it('counts a summary it keeps out of the cache under the tier that streamed it', async () => {
+      const before = { free: await notCachedCount('free'), pro: await notCachedCount('pro') };
+      streamOnce('Revenue reached $87,000 on a 42% margin. Payroll rose 19%.');
+      mockValidateSummary.mockReturnValueOnce({
+        status: 'suspicious',
+        numbersChecked: 3,
+        allowedValueCount: 12,
+        unmatchedNumbers: [
+          { raw: '$87,000', value: 87000, kind: 'currency' },
+          { raw: '42%', value: 42, kind: 'percent' },
+          { raw: '19%', value: 19, kind: 'percent' },
+        ],
+      });
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'free');
+
+      expect(mockStoreSummary).not.toHaveBeenCalled();
+      expect(await notCachedCount('free')).toBe(before.free + 1);
+      expect(await notCachedCount('pro')).toBe(before.pro);
+    });
+
+    it.each(['clean', 'warnings'] as const)('counts nothing for a summary marked %s', async (status) => {
+      const before = await notCachedCount('pro');
+      streamOnce('Revenue reached $87,000.');
+      mockValidateSummary.mockReturnValueOnce({
+        status,
+        numbersChecked: 1,
+        allowedValueCount: 12,
+        unmatchedNumbers:
+          status === 'warnings'
+            ? [{ raw: '$87,000', value: 87000, kind: 'currency' }]
+            : [],
+      });
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(await notCachedCount('pro')).toBe(before);
+    });
+
     it.each(['clean', 'warnings'] as const)('caches a summary marked %s', async (status) => {
       streamOnce('Revenue reached $87,000.');
       mockValidateSummary.mockReturnValueOnce({

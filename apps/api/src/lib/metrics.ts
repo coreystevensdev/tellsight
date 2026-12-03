@@ -26,6 +26,13 @@ export const aiSummaryTotal = new Counter({
   registers: [registry],
 });
 
+export const aiSummaryNotCachedTotal = new Counter({
+  name: 'ai_summary_not_cached_total',
+  help: 'Streamed AI summaries kept out of the cache because the validator marked them suspicious',
+  labelNames: ['tier'] as const,
+  registers: [registry],
+});
+
 // NFR2 (first token < 2s) and NFR3 (full summary < 15s) are the two performance
 // targets CI cannot check, since the runner streams against a dummy Claude key.
 // Buckets straddle each threshold so the SLO is one histogram_quantile away.
