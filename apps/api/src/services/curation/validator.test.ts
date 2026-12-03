@@ -1014,6 +1014,26 @@ describe('validateSummary, ranges', () => {
     },
   );
 
+  it.each(
+    ['-', '\u2013'].flatMap((dash): [string, string[]][] => [
+      [`Q3${dash}15% growth on the year.`, ['15%']],
+      [`FY2024${dash}25% of sales came from coffee.`, ['25%']],
+      [`Checkout v2.5${dash}10% of orders failed.`, ['10%']],
+      [`In Q1,5${dash}10% of orders were refunded.`, ['10%']],
+    ]),
+  )('does not start a range inside the label in %s', (summary, unmatched) => {
+    const stats = [trend(7, 40000, 42800)];
+
+    expect(validateSummary(summary, stats).unmatchedNumbers.map((u) => u.raw)).toEqual(unmatched);
+  });
+
+  it.each(['It rose...5-10% overall.', 'It cost approx.5-10% more.'])(
+    'reads %s as one range, since a dot is part of a number only after a digit',
+    (summary) => {
+      expect(figuresIn(summary)).toEqual([5]);
+    },
+  );
+
   it('counts a range with no allowed value inside as one unmatched figure', () => {
     const report = validateSummary('Somewhere around $18-20k.', [totalStat(25000)]);
 
