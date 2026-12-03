@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,36 +18,65 @@ import { describe, expect, it } from 'vitest';
 const API_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const UNREACHABLE = 'postgresql://app_user:app@127.0.0.1:1/analytics';
 
-function runWithoutAdminUrl(script: string) {
+// Two budgets, and the order between them is the point. The spawnSync kill has
+// to fire first so the signal check below can say "killed, not a wrong exit
+// code"; if vitest's own budget were the smaller one it would kill the test and
+// that message would never run. Nominal cost is 0.5s per case now that nothing
+// is compiled, so 20s is already a hang rather than a slow host.
+const SPAWN_TIMEOUT_MS = 20_000;
+const SPAWN_BUDGET_MS = 30_000;
+
+// Spawns the built script rather than `npx tsx src/...`. tsx compiles the whole
+// import graph before the script can refuse to run, measured at 27.9s on this
+// machine, and on 2026-12-03 a CI runner took it past the 60s spawnSync kill.
+// A kill leaves `status` null, so the failure read as "expected null to be 1",
+// which looks like the script exited wrong and is really a timeout. Built, the
+// same refusal costs 0.5s with no compile to be slow about.
+//
+// The tradeoff is staleness: a dist older than its source would pass against
+// code that is no longer there. `pnpm test` builds first, and the mtime check
+// covers anyone running this file on its own.
+function builtScript(name: 'migrate' | 'seed'): string {
+  const built = join(API_ROOT, 'dist', 'db', `${name}.js`);
+  const source = join(API_ROOT, 'src', 'db', `${name}.ts`);
+
+  if (!existsSync(built)) {
+    throw new Error(`${built} is missing. These cases spawn the built scripts: run pnpm build in apps/api.`);
+  }
+  if (statSync(built).mtimeMs < statSync(source).mtimeMs) {
+    throw new Error(`${built} is older than ${source}. Run pnpm build in apps/api.`);
+  }
+  return built;
+}
+
+function runWithoutAdminUrl(name: 'migrate' | 'seed') {
   // Typed as ProcessEnv so the spread keeps its index signature and the delete
   // below type-checks.
   const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: UNREACHABLE };
   delete env.DATABASE_ADMIN_URL;
 
-  return spawnSync('npx', ['tsx', `src/db/${script}`], {
+  const result = spawnSync(process.execPath, [builtScript(name)], {
     cwd: API_ROOT,
     env,
     encoding: 'utf8',
-    timeout: 60_000,
+    timeout: SPAWN_TIMEOUT_MS,
   });
+
+  // Say what happened. Without this a kill surfaces as a failed assertion on
+  // `status`, which sent the last investigation looking for a wrong exit code.
+  if (result.signal) {
+    throw new Error(
+      `${name} was killed by ${result.signal} after ${SPAWN_TIMEOUT_MS}ms instead of exiting. ` +
+        `stdout: ${result.stdout?.slice(0, 300)} stderr: ${result.stderr?.slice(0, 300)}`,
+    );
+  }
+  return result;
 }
 
-// Each case spawns `npx tsx`, measured at 3.3 to 4.1 seconds unloaded, against
-// vitest's 5000ms default. So these only ever passed by about a second, and
-// failed the first time the full suite was busy. The 60s on spawnSync bounds the
-// child and said nothing about the test's own budget, which is the gap.
-// Each case spawns tsx, which compiles the script under test before it can
-// refuse to run, so the cost is a cold TypeScript compile and not a database
-// call. Measured on this machine at 16s for the pair warm and 37s cold, and the
-// spawnSync kill timeout above is 60s, so a per-test budget under that was
-// failing intermittently whenever the suite ran under load. Matched to the kill
-// timeout: a spawn that outlives it is a hang, which is the thing worth failing
-// on, rather than a slow host.
-const SPAWN_BUDGET_MS = 60_000;
 
 describe('migration and seed scripts require the admin database URL', () => {
   it('migrate.ts refuses to run on DATABASE_URL alone', { timeout: SPAWN_BUDGET_MS }, () => {
-    const result = runWithoutAdminUrl('migrate.ts');
+    const result = runWithoutAdminUrl('migrate');
 
     expect(result.stderr).toContain('DATABASE_ADMIN_URL is required for migrations');
     expect(result.status).toBe(1);
@@ -56,7 +85,7 @@ describe('migration and seed scripts require the admin database URL', () => {
   });
 
   it('seed.ts refuses to run on DATABASE_URL alone', { timeout: SPAWN_BUDGET_MS }, () => {
-    const result = runWithoutAdminUrl('seed.ts');
+    const result = runWithoutAdminUrl('seed');
 
     expect(result.stderr).toContain('DATABASE_ADMIN_URL is required for seeding');
     expect(result.status).toBe(1);
