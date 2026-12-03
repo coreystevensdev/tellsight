@@ -114,6 +114,9 @@ export interface FullPipelineResult {
   fromCache: boolean;
 }
 
+// Only tests call this. The dashboard summary streams through streamHandler, where
+// finalizeStreamSummary keeps a suspicious summary out of the cache. This stores one
+// anyway, so a production caller needs that guard first.
 export async function runFullPipeline(
   orgId: number,
   datasetId: number,
@@ -157,14 +160,12 @@ export async function runFullPipeline(
   const content = await generateInterpretation({ system, user });
   const pipelineStats = promptedStats;
 
-  // Tier 2 chart-ref check, same defense-in-depth as streamHandler.ts.
-  // Strip hallucinated stat refs before cache write so non-streaming
-  // callers (seed generation, batch runs) don't pollute the cache.
+  // Tier 2 chart-ref check, same defense-in-depth as finalizeStreamSummary.ts.
+  // Strip hallucinated stat refs before the cache write.
   //
   // No AI_CHART_REF_INVALID analytics emit here because runFullPipeline has
-  // no userId/tier in scope (it's called from seed generation and batch
-  // contexts, not a user request). The log.warn above is the observable
-  // signal; streamHandler.ts is the only path that fires the analytics event.
+  // no userId/tier in scope. The log.warn below is the observable signal;
+  // finalizeStreamSummary.ts is the only path that fires the analytics event.
   const refReport = validateStatRefs(content, pipelineStats);
   const chartRefsStripped = refReport.invalidRefs.length > 0
     ? stripInvalidStatRefs(content, refReport.invalidRefs)
