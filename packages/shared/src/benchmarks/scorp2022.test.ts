@@ -60,6 +60,16 @@ describe('S-corp 2022 benchmarks', () => {
 
     expect(employerPayrollSharePercent(services)).toBeGreaterThan(withoutOfficers);
   });
+
+  // Both inline guards and the shared share() helper, which is the other five
+  // functions. soi2023 has the same test; this table was missing it.
+  it('returns null rather than Infinity when receipts are zero', () => {
+    const broken = { ...SCORP_BENCHMARKS.services!, businessReceipts: 0 };
+
+    expect(employerNetMarginPercent(broken)).toBeNull();
+    expect(employerPayrollSharePercent(broken)).toBeNull();
+    expect(employerRentSharePercent(broken)).toBeNull();
+  });
 });
 
 describe('why a second source exists', () => {

@@ -12,24 +12,21 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'lcov'],
-      // Ratchet re-measured 2026-12-01: 90.34% statements, 88.13% branches,
-      // 74.00% functions and 92.16% lines, across 216 tests. All four climbed
-      // from the 2026-10-29 reading.
+      // 100 on all four as of 2026-12-02, across 238 tests. Everything in this
+      // package is a pure helper, a schema or a constant, so nothing here needs a
+      // test double to be reachable and a floor under 100 only hides the next
+      // gap.
       //
-      // Functions sits at exactly 37 of 50, so the floor is 73 rather than 74.
-      // It makes no behavioural difference, since one more uncovered function is
-      // 37/51 and fails either way, but a floor on top of the measured value
-      // leaves nothing for a denominator change.
-      //
-      // Repeats byte-identical across runs. Branches at 88.13% against a floor
-      // of 88 looks thin and is not: 52 of 59 is 88.14% and 51 of 59 is 86.44%,
-      // so no value exists in between and the floor fails exactly when a branch
-      // is lost.
+      // Worth recording why it sat at 90/88/74/92 for so long: twelve of the
+      // thirteen uncovered functions were the regex factories in
+      // constants/index.ts, whose only callers live in apps/web and apps/api. A
+      // per-package run cannot see those, so this package was reporting its own
+      // public API as dead code.
       thresholds: {
-        statements: 90,
-        branches: 88,
-        functions: 73,
-        lines: 92,
+        statements: 100,
+        branches: 100,
+        functions: 100,
+        lines: 100,
       },
     },
   },

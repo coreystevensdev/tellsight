@@ -17,25 +17,37 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'lcov'],
-      // CI ratchet re-measured 2026-12-01: 89.22% statements, 83.27% branches,
-      // 85.69% functions and 89.91% lines, across 3,728 tests. All four climbed
-      // from the 2026-10-27 reading, so three floors move up and lines stays at
-      // 89 because 89.91 does not clear 90.
+      // CI ratchet re-measured 2026-12-02: 90.08% statements, 83.77% branches,
+      // 86.79% functions and 90.86% lines. Statements, functions and lines each
+      // cleared a whole number, so those three move up; branches stays at 83
+      // because 83.77 does not reach 84.
+      //
+      // Two execution contexts are absent from these figures, which is worth
+      // knowing before anyone reads a 0% file here as dead code. The
+      // real-Postgres project is excluded just above, so a query module covered
+      // only by an .integration.test.ts reads as untouched, which is the true
+      // state of orgFinancials.ts and categoryPlans.ts. And renderChart.ts runs
+      // the email charts in a worker thread it loads from dist/, which v8 does
+      // not instrument, so CashFlowEmailChart and MarginEmailChart report 0%
+      // while rendering real PNGs in this suite on every run.
       //
       // Vitest compares the exact figure with >=, verified: 90.34% fails a
       // 90.4% threshold and an exact tie passes. So there is no rounding slack
       // to leave room for, unlike coverage.py, which needs precision = 2 to
       // stop a floor of N passing at N minus 0.4.
       //
-      // This suite repeats byte-identical across runs, so the thin-looking
-      // margins are real margin. Coverage is quantized anyway: one lost branch
-      // here is 1 of 4,825 and moves the figure further than any of these
-      // floors sit from the measurement.
+      // This suite repeats byte-identical across runs, and the local figures have
+      // matched CI's exactly, so the margins below are real rather than noise
+      // budget. Stated as counts, because a percentage hides how tight the
+      // statements floor now is: 7 statements of slack against 37 branches, 13
+      // functions and 69 lines. Dropping eight covered statements fails this,
+      // which is the point of a ratchet, but it is worth knowing which of the
+      // four is the one that will fire.
       thresholds: {
-        statements: 89,
+        statements: 90,
         branches: 83,
-        functions: 85,
-        lines: 89,
+        functions: 86,
+        lines: 90,
       },
     },
     // vitest's 5000ms default is too tight for this suite under load.

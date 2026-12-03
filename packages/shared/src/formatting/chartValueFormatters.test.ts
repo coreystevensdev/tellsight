@@ -19,6 +19,15 @@ describe('formatAbbreviated', () => {
   it('formats values under 1000 as full currency', () => {
     expect(formatAbbreviated(750)).toBe('$750');
   });
+
+  // Profit and cash flow go negative, and the sign is applied by hand on the
+  // abbreviated paths but by Intl on the full-currency one. Both have to put the
+  // minus outside the dollar sign or an axis mixes "-$1.2M" with "($750)".
+  it('puts the sign before the dollar on every path', () => {
+    expect(formatAbbreviated(-1_200_000)).toBe('-$1.2M');
+    expect(formatAbbreviated(-42_300)).toBe('-$42.3K');
+    expect(formatAbbreviated(-750)).toBe('-$750');
+  });
 });
 
 describe('formatPercent', () => {
