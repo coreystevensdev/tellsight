@@ -401,12 +401,16 @@ export const PRO_PRICE_CENTS = 2999;
 
 // Built from the integer rather than carried alongside it, so the number shown
 // and the number compared against Stripe cannot drift apart. Whole dollars lose
-// the trailing zeros, so 2900 reads "$29".
-const priceDollars = Math.floor(PRO_PRICE_CENTS / 100);
-const priceCents = PRO_PRICE_CENTS % 100;
-export const PRO_PRICE_DISPLAY = priceCents === 0
-  ? `$${priceDollars}`
-  : `$${priceDollars}.${String(priceCents).padStart(2, '0')}`;
+// the trailing zeros, so 2900 reads "$29", a branch the current price never
+// takes. A function rather than two module-level temporaries so a test can
+// reach it.
+export function formatPriceCents(cents: number): string {
+  const dollars = Math.floor(cents / 100);
+  const remainder = cents % 100;
+  return remainder === 0 ? `$${dollars}` : `$${dollars}.${String(remainder).padStart(2, '0')}`;
+}
+
+export const PRO_PRICE_DISPLAY = formatPriceCents(PRO_PRICE_CENTS);
 
 // Shopify is the only connector whose connect call needs input from the user,
 // so it is the only one that can be asked to start with a value the provider
