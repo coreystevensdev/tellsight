@@ -75,4 +75,23 @@ describe('routeProposal', () => {
     const proposal = p({ dedupKey: 'k', action: action({ type: 'reclassify' }) });
     expect(routeProposal(proposal, cfg, ctx(['k'])).lane).toBe('needs_approval');
   });
+
+  // The mirror of the test above, and the one that proves rule 2 does not
+  // swallow rules 3 and 4. A notify action is a notification, not a change, so
+  // it has to fall through; an owner who gets an approval prompt for every
+  // informational finding learns to click through all of them.
+  it('still dedups a non-mutating action, so an action-bearing proposal reaches rule 3', () => {
+    const proposal = p({
+      dedupKey: 'k',
+      action: action({ estimatedImpact: { amount: 50, currency: 'USD' } }),
+    });
+    expect(routeProposal(proposal, cfg, ctx(['k'])).lane).toBe('suppress');
+  });
+
+  it('needs approval at exactly the threshold and auto-notifies just below it', () => {
+    const at = p({ action: action({ estimatedImpact: { amount: 1000, currency: 'USD' } }) });
+    const below = p({ action: action({ estimatedImpact: { amount: 999, currency: 'USD' } }) });
+    expect(routeProposal(at, cfg, ctx()).lane).toBe('needs_approval');
+    expect(routeProposal(below, cfg, ctx()).lane).toBe('auto_notify');
+  });
 });
