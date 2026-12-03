@@ -52,7 +52,7 @@ describe('ShareOptions, copy link', () => {
     // Only the link needs a saved summary, the image and PDF below still work.
     expect(
       screen.getByText(
-        'This summary is out of date or was not saved, so it cannot be shared as a link.',
+        'A link needs a saved, up-to-date summary. This one is still saving, was never saved, or is out of date.',
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/failed to create link/i)).toBeNull();

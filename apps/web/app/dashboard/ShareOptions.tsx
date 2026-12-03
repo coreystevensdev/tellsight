@@ -128,7 +128,8 @@ export function ShareOptions({
       )}
       {linkStatus === 'no_summary' && (
         <p className="px-3 py-2 text-xs text-warning" role="status" aria-live="polite">
-          This summary is out of date or was not saved, so it cannot be shared as a link.
+          A link needs a saved, up-to-date summary. This one is still saving, was never saved, or is
+          out of date.
         </p>
       )}
       {uncopiedLink && (
