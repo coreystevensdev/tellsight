@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from 'drizzle-orm';
 import pino from 'pino';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 
@@ -22,7 +23,7 @@ vi.hoisted(() => {
 
 // Real pino, not a mock. The admin route's tests mock this module, so nothing
 // there would notice if setLogLevel stopped moving the actual level.
-const { logger, isLogLevel, setLogLevel, redactConfig } = await import('./logger.js');
+const { logger, isLogLevel, setLogLevel, redactConfig, logSerializers } = await import('./logger.js');
 
 const original = logger.level;
 afterEach(() => {
@@ -147,6 +148,85 @@ describe('redactConfig', () => {
     expect(out.req.url).toBe('/datasets');
     expect(out.req.headers['user-agent']).toBe('curl/8');
     expect(out.req.headers['content-type']).toBe('application/json');
+  });
+});
+
+// What drizzle actually throws when an insert fails: the message is
+// `Failed query: <sql>\nparams: <every bound value>`, and the values are on
+// `params` as well. The ai_summaries insert binds the summary text, so before
+// this serializer a failed cache write logged the summary at warn.
+describe('err serializer', () => {
+  const summary = 'Revenue at Okafor Landscaping fell to $41,900 in May';
+  const sql = 'insert into "ai_summaries" ("org_id", "dataset_id", "content") values ($1, $2, $3)';
+
+  function emitErr(err: unknown): Record<string, unknown> {
+    const written: string[] = [];
+    const log = pino(
+      { redact: redactConfig, serializers: logSerializers },
+      { write: (chunk: string) => void written.push(chunk) },
+    );
+    log.warn({ err }, 'failed to cache AI summary');
+    return JSON.parse(written[0]!) as Record<string, unknown>;
+  }
+
+  it('is the serializer the exported logger uses', () => {
+    const installed = (logger as unknown as Record<symbol, Record<string, unknown>>)[
+      pino.symbols.serializersSym
+    ]!;
+    expect(installed.err).toBe(logSerializers.err);
+  });
+
+  it('keeps the bound parameters out of a failed query', () => {
+    const cause = Object.assign(new Error('value too long for type character varying(255)'), {
+      code: '22001',
+    });
+    const out = emitErr(new DrizzleQueryError(sql, [7, 12, summary], cause));
+
+    expect(serialized(out)).not.toContain('Okafor');
+    expect(serialized(out)).not.toContain('41,900');
+    const err = out.err as Record<string, unknown>;
+    expect(err.params).toBeUndefined();
+    expect(err.message).toContain(sql);
+    expect(err.message).toContain('value too long');
+    expect(err.stack).toContain('Failed query: insert into "ai_summaries"');
+  });
+
+  it('scrubs a query error that arrives as the cause of another', () => {
+    const inner = new DrizzleQueryError(sql, [7, 12, summary], undefined);
+    const out = emitErr(new Error('digest send failed', { cause: inner }));
+
+    expect(serialized(out)).not.toContain('Okafor');
+    expect((out.err as Record<string, unknown>).message).toContain('digest send failed');
+  });
+
+  // Postgres quotes the conflicting key in `detail`: Key (email)=(a@b.co)
+  // already exists. The code and the constraint name say what happened.
+  it('drops the postgres detail and keeps the code and constraint', () => {
+    const pgError = Object.assign(new Error('duplicate key value violates unique constraint "users_email_key"'), {
+      code: '23505',
+      constraint_name: 'users_email_key',
+      detail: 'Key (email)=(dana@okafor-landscaping.com) already exists.',
+    });
+    const out = emitErr(pgError);
+    const err = out.err as Record<string, unknown>;
+
+    expect(serialized(out)).not.toContain('okafor-landscaping');
+    expect(err.code).toBe('23505');
+    expect(err.constraint_name).toBe('users_email_key');
+  });
+
+  it('leaves an ordinary error as the stock serializer writes it', () => {
+    const plain = new Error('Redis connection refused');
+    const out = emitErr(plain);
+    const err = out.err as Record<string, unknown>;
+
+    expect(err.type).toBe('Error');
+    expect(err.message).toBe('Redis connection refused');
+    expect(err.stack).toBe(plain.stack);
+  });
+
+  it('passes a non-error value through untouched', () => {
+    expect(emitErr('timeout').err).toBe('timeout');
   });
 });
 

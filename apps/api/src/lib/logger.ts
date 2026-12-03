@@ -18,9 +18,44 @@ export const redactConfig = {
   censor: '[redacted]',
 };
 
+function isQueryError(e: unknown): e is Error & { query: string; params: unknown[] } {
+  return (
+    e instanceof Error &&
+    typeof (e as { query?: unknown }).query === 'string' &&
+    Array.isArray((e as { params?: unknown }).params)
+  );
+}
+
+// drizzle's DrizzleQueryError writes every bound parameter into its message and
+// keeps them on `params`, so a failed ai_summaries insert logs the summary text.
+// Postgres's own `detail` quotes the conflicting key value. The SQL is
+// parameterised and stays, it is what says which query failed.
+export function serializeErr(err: unknown): unknown {
+  const out = pino.stdSerializers.err(err as Error) as unknown;
+  if (out === err || out === null || typeof out !== 'object') return out;
+
+  const record = out as Record<string, unknown>;
+  let e: unknown = err;
+  for (let depth = 0; e instanceof Error && depth < 10; depth++) {
+    if (isQueryError(e)) {
+      const scrubbed = `Failed query: ${e.query}`;
+      const raw = e.message;
+      if (typeof record.message === 'string') record.message = record.message.replace(raw, () => scrubbed);
+      if (typeof record.stack === 'string') record.stack = record.stack.replace(raw, () => scrubbed);
+    }
+    e = (e as { cause?: unknown }).cause;
+  }
+  delete record.params;
+  delete record.detail;
+  return record;
+}
+
+export const logSerializers = { err: serializeErr };
+
 export const logger = pino({
   level: env.LOG_LEVEL ?? defaultLevel,
   redact: redactConfig,
+  serializers: logSerializers,
   ...(env.NODE_ENV !== 'production' && {
     transport: {
       target: 'pino-pretty',

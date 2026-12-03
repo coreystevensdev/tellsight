@@ -132,11 +132,53 @@ describe('validateProposalCandidate', () => {
     );
     expect(result).toBeNull();
     expect(logger.info).toHaveBeenCalledWith(
-      expect.objectContaining({
-        unmatched: expect.arrayContaining([expect.objectContaining({ raw: '$47,500' })]),
-      }),
+      expect.objectContaining({ kind: 'trend', evidenceTypes: ['trend'], unmatchedCount: 1 }),
       expect.stringContaining('not derivable'),
     );
+  });
+
+  // Every drop path logs, and every one of them used to carry the title, the
+  // instance ids (whose category segment is the tenant's own label) or the
+  // invented figure with a snippet of the sentence around it.
+  it('logs no proposal text, figure or category label on any drop path', () => {
+    validateProposalCandidate(
+      candidate({ title: 'Marketing spend at Fenwick Supply', confidence: 4 }),
+      statsById,
+    );
+    validateProposalCandidate(
+      candidate({ title: 'Fenwick Supply churned', evidence: ['1:trend:Fenwick Supply:0'] }),
+      statsById,
+    );
+    validateProposalCandidate(
+      candidate({
+        title: 'Fenwick Supply drove the jump',
+        explanation: 'Fenwick Supply alone paid $47,500 this period.',
+      }),
+      statsById,
+    );
+    validateProposalCandidate(
+      candidate({ title: 'Marketing is climbing at Fenwick Supply', evidence: [trendId], movement: 'up' }),
+      statsById,
+    );
+    validateProposalCandidate(
+      candidate({
+        title: 'Overall cash is in surplus at Fenwick Supply',
+        evidence: [cashFlowId],
+        movement: 'surplus',
+      }),
+      statsById,
+    );
+
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.info).toHaveBeenCalledTimes(4);
+    const logged = JSON.stringify([
+      vi.mocked(logger.info).mock.calls,
+      vi.mocked(logger.warn).mock.calls,
+    ]);
+    expect(logged).not.toContain('Fenwick');
+    expect(logged).not.toContain('47,500');
+    expect(logged).not.toContain(trendId);
+    expect(logged).not.toContain(cashFlowId);
   });
 
   it('checks the recommendation and the title, not just the explanation', () => {
