@@ -1,10 +1,14 @@
 import {
   statTagCapture,
   statTagGlobal,
+  statTagOpenFragment,
   citeTagCapture,
   citeTagGlobal,
   citeClosingTagGlobal,
   citeTagEnclosedGlobal,
+  citeTagOpenFragment,
+  citeClosingTagOpenFragment,
+  stripAllDisplayTags,
 } from 'shared/constants';
 import { statInstanceId } from './computation.js';
 import type { ComputedStat } from './types.js';
@@ -54,6 +58,15 @@ function parseCurrency(match: RegExpMatchArray): number {
   const base = parseFloat(match[1]!.replace(/,/g, ''));
   const suffix = match[2];
   return suffix ? base * SUFFIX_MULT[suffix]! : base;
+}
+
+// What the dashboard's stripDisplayTags leaves on screen. A cite id carries the category,
+// figures and all, and text the model wraps in a cite pair stays visible.
+function visibleText(summary: string): string {
+  return stripAllDisplayTags(summary)
+    .replace(statTagOpenFragment(), '')
+    .replace(citeTagOpenFragment(), '')
+    .replace(citeClosingTagOpenFragment(), '');
 }
 
 function contextSnippet(text: string, index: number, radius = 40): string {
@@ -253,10 +266,11 @@ export function validateSummary(
   const suspiciousThreshold = options.suspiciousThreshold ?? 3;
 
   const allowed = buildAllowedSets(stats, options.referenceText ?? '');
+  const text = visibleText(summary);
   const unmatched: UnmatchedNumber[] = [];
   let numbersChecked = 0;
 
-  for (const match of summary.matchAll(CURRENCY_RE)) {
+  for (const match of text.matchAll(CURRENCY_RE)) {
     const value = parseCurrency(match);
     numbersChecked++;
     if (!isAllowed(value, allowed.currency, tolerancePercent, HALF_PRINTED_UNIT.currency)) {
@@ -264,12 +278,12 @@ export function validateSummary(
         raw: match[0],
         value,
         kind: 'currency',
-        context: contextSnippet(summary, match.index ?? 0),
+        context: contextSnippet(text, match.index ?? 0),
       });
     }
   }
 
-  for (const match of summary.matchAll(PERCENT_RE)) {
+  for (const match of text.matchAll(PERCENT_RE)) {
     const value = parseFloat(match[1]!);
     numbersChecked++;
     if (!isAllowed(value, allowed.percent, tolerancePercent, HALF_PRINTED_UNIT.percent)) {
@@ -277,7 +291,7 @@ export function validateSummary(
         raw: match[0],
         value,
         kind: 'percent',
-        context: contextSnippet(summary, match.index ?? 0),
+        context: contextSnippet(text, match.index ?? 0),
       });
     }
   }

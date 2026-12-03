@@ -499,6 +499,43 @@ describe('validateSummary, CashForecast coverage', () => {
   });
 });
 
+describe('validateSummary, tags in the summary', () => {
+  const tips: ComputedStat = {
+    statType: StatType.Total,
+    category: 'Tips',
+    value: 4800,
+    sampleSize: 52,
+    details: { scope: 'category', count: 52 },
+  };
+
+  it('does not check a figure inside a cite id the model made up', () => {
+    const report = validateSummary('Tips came to $4,800 <cite id="7:total:Tips 20%:_"/> this year.', [tips]);
+
+    expect(report.unmatchedNumbers).toEqual([]);
+    expect(report.numbersChecked).toBe(1);
+  });
+
+  it('does not count the category a real cite id carries', () => {
+    const tipsAt15: ComputedStat = { ...tips, category: 'Tips 15%' };
+    const report = validateSummary('Tips came to $4,800 <cite id="7:total:Tips 15%:_"/> this year.', [tipsAt15]);
+
+    expect(report.numbersChecked).toBe(1);
+  });
+
+  it('checks the text a cite pair wraps, which stays on screen', () => {
+    const report = validateSummary('Tips were up. <cite id="7:total:Tips:_">They came to $9,999.</cite>', [tips]);
+
+    expect(report.unmatchedNumbers.map((u) => u.value)).toEqual([9999]);
+  });
+
+  it('ignores a tag the stream cut off at the end', () => {
+    const report = validateSummary('Tips came to $4,800 this year. <cite id="7:total:Tips 20%', [tips]);
+
+    expect(report.unmatchedNumbers).toEqual([]);
+    expect(report.numbersChecked).toBe(1);
+  });
+});
+
 describe('validateStatRefs', () => {
   it('returns no invalid refs when all tagged IDs match computed stat types', () => {
     const stats = [runwayStat(15000, -5000, 3), totalStat(629000)];
