@@ -51,7 +51,7 @@ const CURRENCY_RANGES = [
   new RegExp(String.raw`between[ \t]+\$\s*${SCALED}[ \t]+and[ \t]+\$\s*${SCALED}`, 'gi'),
 ];
 const PERCENT_RANGES = [
-  // A low end can't start inside a label or a number, so "Q3-15%" is 15% alone.
+  // A low end can't start right after a letter or digit, so "Q3-15%" is 15% alone.
   new RegExp(String.raw`(?<![A-Za-z\d]|\d[.,])(${AMOUNT})(?:\s*%)?${DASH}(${AMOUNT})\s*%`, 'g'),
   new RegExp(String.raw`between[ \t]+(${AMOUNT})(?:\s*%)?[ \t]+and[ \t]+(${AMOUNT})\s*%`, 'gi'),
 ];
