@@ -58,11 +58,11 @@ export function useCreateShareLink() {
 
       try {
         await navigator.clipboard.writeText(data.url);
-        return true;
       } catch {
-        setClipboardFailed(true);
+        if (!isSuperseded()) setClipboardFailed(true);
         return false;
       }
+      return !isSuperseded();
     } catch (err) {
       clearTimeout(timer);
       if (isSuperseded()) return false;

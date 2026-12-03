@@ -232,4 +232,36 @@ describe('useCreateShareLink', () => {
     expect(result.current.status).toBe('idle');
     expect(result.current.errorMsg).toBeNull();
   });
+
+  it.each([
+    ['takes', null],
+    ['refuses', new Error('Clipboard permission denied')],
+  ])('stays forgotten when the clipboard %s the link after a forget', async (_, refusal) => {
+    const write = Promise.withResolvers<void>();
+    mockWriteText.mockReturnValueOnce(write.promise);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ data: { url: 'http://x/share/t' } }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+    let pending!: Promise<boolean>;
+    await act(async () => {
+      pending = result.current.createLink(5);
+      await vi.waitFor(() => expect(mockWriteText).toHaveBeenCalled());
+    });
+
+    act(() => result.current.forgetLink());
+    let copied: boolean | undefined;
+    await act(async () => {
+      if (refusal) write.reject(refusal);
+      else write.resolve();
+      copied = await pending;
+    });
+
+    expect(copied).toBe(false);
+    expect(result.current.status).toBe('idle');
+    expect(result.current.shareUrl).toBeNull();
+    expect(result.current.clipboardFailed).toBe(false);
+  });
 });
