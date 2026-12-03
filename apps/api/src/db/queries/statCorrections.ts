@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, lt } from 'drizzle-orm';
 
 import { db, dbAdmin, type DbTransaction } from '../../lib/db.js';
 import { ConflictError } from '../../lib/appError.js';
+import { isUniqueViolation } from '../pgErrors.js';
 import { statCorrections, orgs, datasets } from '../schema.js';
 
 export type StatCorrectionRow = typeof statCorrections.$inferSelect;
@@ -17,13 +18,9 @@ export interface CreateCorrectionInput {
   appliesGoingForward: boolean;
 }
 
-// postgres.js maps the Postgres unique_violation SQLSTATE onto err.code, and
-// idx_stat_corrections_org_stat_active is the only unique constraint this
-// table has, so a 23505 here always means an active Tier 2 request already
-// exists for this org + stat instance.
-function isDuplicateActiveCorrection(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && 'code' in err && err.code === '23505';
-}
+// idx_stat_corrections_org_stat_active is the only unique constraint on this
+// table, so a unique violation here always means an active request already
+// exists for this org and stat instance.
 
 export async function createCorrection(
   input: CreateCorrectionInput,
@@ -44,7 +41,7 @@ export async function createCorrection(
       .returning();
     return row!;
   } catch (err) {
-    if (isDuplicateActiveCorrection(err)) {
+    if (isUniqueViolation(err)) {
       throw new ConflictError('A pending or approved correction already exists for this stat');
     }
     throw err;
