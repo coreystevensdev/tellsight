@@ -118,6 +118,22 @@ export async function finalizeStreamSummary({
     });
   }
 
+  // This reader already has it. Caching it would serve the same figures to every later view and
+  // share link until the next upload, so leave it out and let the next request regenerate.
+  if (validationReport.status === 'suspicious') {
+    logger.warn(
+      {
+        orgId,
+        datasetId,
+        status: validationReport.status,
+        unmatchedCount: validationReport.unmatchedNumbers.length,
+        promptVersion,
+      },
+      'AI summary not cached, validator marked it suspicious',
+    );
+    return;
+  }
+
   try {
     await aiSummariesQueries.storeSummary({
       orgId,

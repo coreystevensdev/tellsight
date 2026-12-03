@@ -284,8 +284,10 @@ Postgres, so the route check is the outer of two layers rather than the only one
 curl -s -b jar.txt localhost:3001/ai-summaries/5/latest
 ```
 
-Reads the cache only. A dataset that has never been summarised returns 404
-rather than triggering generation, so this is safe to poll:
+Reads the cache only. A dataset with no stored summary returns 404 rather than
+triggering generation, so this is safe to poll. That includes a dataset whose
+only generations were free-tier previews or summaries the validator marked
+suspicious, since neither is stored:
 
 ```json
 {"error":{"code":"NOT_FOUND","message":"No summary exists for this dataset yet"}}

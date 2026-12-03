@@ -255,8 +255,10 @@ describe('streamToSSE', () => {
         };
       },
     );
+    // Two unmatched figures is warnings to the real validator (suspicious needs three),
+    // and suspicious would also skip the cache write, which this test isn't about.
     mockValidateSummary.mockReturnValue({
-      status: 'suspicious',
+      status: 'warnings',
       numbersChecked: 5,
       allowedValueCount: 12,
       unmatchedNumbers: [
@@ -278,7 +280,7 @@ describe('streamToSSE', () => {
         datasetId: 42,
         tier: 'pro',
         promptVersion: 'v1',
-        status: 'suspicious',
+        status: 'warnings',
         numbersChecked: 5,
         unmatchedCount: 2,
       }),
@@ -462,6 +464,77 @@ describe('streamToSSE', () => {
     await streamToSSE(res, 1, 1, 99);
 
     expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  describe('caching by validation status', () => {
+    function streamOnce(text: string) {
+      mockStreamInterpretation.mockImplementationOnce(
+        async (_prompt: string, onText: (d: string) => void) => {
+          onText(text);
+          return { fullText: text, usage: { inputTokens: 100, outputTokens: 20 } };
+        },
+      );
+    }
+
+    it('does not cache a suspicious summary but still delivers and reports it', async () => {
+      streamOnce('Revenue reached $87,000 on a 42% margin. You need to cut payroll by 19%.');
+      mockValidateSummary.mockReturnValueOnce({
+        status: 'suspicious',
+        numbersChecked: 3,
+        allowedValueCount: 12,
+        unmatchedNumbers: [
+          { raw: '$87,000', value: 87000, kind: 'currency', context: 'Revenue reached $87,000' },
+          { raw: '42%', value: 42, kind: 'percent', context: 'on a 42% margin' },
+          { raw: '19%', value: 19, kind: 'percent', context: 'cut payroll by 19%' },
+        ],
+      });
+
+      const { res, chunks } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      const result = await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(mockStoreSummary).not.toHaveBeenCalled();
+      expect(result.ok).toBe(true);
+      expect(chunks.find((c) => c.startsWith('event: done'))).toBeDefined();
+
+      const { logger } = await import('../../lib/logger.js');
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orgId: 1,
+          datasetId: 42,
+          status: 'suspicious',
+          unmatchedCount: 3,
+        }),
+        'AI summary not cached, validator marked it suspicious',
+      );
+
+      // The directive check runs after validation, so skipping the write must not skip it.
+      const events = mockTrackEvent.mock.calls.map((call) => call[2]);
+      expect(events).toContain('ai.summary_validation_flagged');
+      expect(events).toContain('ai.summary_directive_language_flagged');
+    });
+
+    it.each(['clean', 'warnings'] as const)('caches a summary marked %s', async (status) => {
+      streamOnce('Revenue reached $87,000.');
+      mockValidateSummary.mockReturnValueOnce({
+        status,
+        numbersChecked: 1,
+        allowedValueCount: 12,
+        unmatchedNumbers:
+          status === 'warnings'
+            ? [{ raw: '$87,000', value: 87000, kind: 'currency', context: 'reached $87,000' }]
+            : [],
+      });
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(mockStoreSummary).toHaveBeenCalledOnce();
+      expect(mockStoreSummary).toHaveBeenCalledWith(
+        expect.objectContaining({ orgId: 1, datasetId: 42, content: 'Revenue reached $87,000.' }),
+      );
+    });
   });
 
   it('sends error event on stream failure', async () => {
