@@ -346,6 +346,25 @@ describe('figures assemblePrompt prints', () => {
     expect(report.unmatchedNumbers).toEqual([]);
   });
 
+  // Nothing this prompt prints, or a reader could work out from one line, gives 61%, 44% or 72%.
+  const labelled =
+    'Q4 \u2013 61% of annual revenue came from catering. Week 2 - 44% of orders were online. Top 3 - 72% of customers came back.';
+
+  it.each([
+    ['as written', labelled],
+    ['with hyphens', labelled.replace(/ \u2013 /g, ' - ')],
+    ['with en dashes', labelled.replace(/ - /g, ' \u2013 ')],
+  ])('do not cover a share invented after a label and a spaced dash, %s', (_, summary) => {
+    const ctx = streamContext();
+
+    const report = validateSummary(summary, ctx.promptedStats, {
+      referenceText: ctx.referenceText,
+    });
+
+    expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual(['61%', '44%', '72%']);
+    expect(report.status).toBe('suspicious');
+  });
+
   it('clear a plan-vs-actual summary quoting the plan, the spend and the variance', () => {
     const variance = computeStats(cafeRows(), { now: NOW, categoryPlans: PLANS }).filter(
       (s) => s.statType === StatType.CategoryVariance,

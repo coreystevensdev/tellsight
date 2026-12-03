@@ -966,13 +966,51 @@ describe('validateSummary, ranges', () => {
     expect(report.unmatchedNumbers).toEqual([]);
   });
 
-  it.each(['50-60%', '50%-60%', '50% - 60%', 'between 50 and 60%', 'between 50% and 60%'])(
+  it.each(['50-60%', '50\u201360%', '50%-60%', 'between 50 and 60%', 'between 50% and 60%'])(
     'reads %s as one figure',
     (range) => {
       const report = validateSummary(`Margins run ${range}.`, [trend(54, 1000, 1540)]);
 
       expect(report.numbersChecked).toBe(1);
       expect(report.unmatchedNumbers).toEqual([]);
+    },
+  );
+
+  it.each(['50% - 60%', '50% \u2013 60%'])(
+    'reads %s as two figures, since a spaced dash is punctuation',
+    (range) => {
+      const report = validateSummary(`Margins run ${range}.`, [trend(54, 1000, 1540)]);
+
+      expect(report.numbersChecked).toBe(2);
+      expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual(['60%']);
+    },
+  );
+
+  it.each(
+    ['-', '\u2013'].flatMap((dash): [string, string[]][] => [
+      [`Q3 ${dash} 15% growth on the year.`, ['15%']],
+      [`Week 2 ${dash} 40% of sales.`, ['40%']],
+      [`Q4 ${dash} 61% of annual revenue.`, ['61%']],
+      [`Rent is $2,400 ${dash} $28,800 over the year.`, ['$28,800']],
+    ]),
+  )('does not read the spaced dash in %s as a range', (summary, unmatched) => {
+    const stats = [totalStat(7200), totalStat(2400), trend(12, 40000, 44800)];
+
+    expect(validateSummary(summary, stats).unmatchedNumbers.map((u) => u.raw)).toEqual(unmatched);
+  });
+
+  it.each(
+    ['-', '\u2013'].flatMap((dash): [string, number[]][] => [
+      [`$18k ${dash}$20k`, [18000, 20000]],
+      [`$18k${dash} $20k`, [18000, 20000]],
+      [`$18${dash} 20k`, [18]],
+      [`50% ${dash}60%`, [50, 60]],
+      [`50%${dash} 60%`, [50, 60]],
+    ]),
+  )(
+    'reads %s as separate figures, since a space on one side of the dash is enough',
+    (text, values) => {
+      expect(figuresIn(`Somewhere around ${text}.`)).toEqual(values);
     },
   );
 
@@ -1030,7 +1068,9 @@ describe('validateSummary, ranges', () => {
 
   it.each([
     ['Margin is 9% - 2% lower than last year.', ['9%', '2%']],
+    ['Margin is 9%-2% lower than last year.', ['9%', '2%']],
     ['Payroll ran $7,200 - $1,200 over plan.', ['$7,200', '$1,200']],
+    ['Payroll ran $7,200-$1,200 over plan.', ['$7,200', '$1,200']],
     ['Fees ran $5-10%.', ['$5', '10%']],
     ['In 2024-25% of sales came from coffee.', ['25%']],
   ])('reads %s as separate figures', (summary, raws) => {

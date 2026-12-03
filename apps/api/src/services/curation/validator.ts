@@ -41,12 +41,13 @@ const AMOUNT = String.raw`\d+(?:,\d+)*(?:\.\d+)?|(?<![.\d])\.\d+`;
 const MAGNITUDE = String.raw`[ \t]*(?:thousand|million|billion|bn|mm|mn)|-(?:thousand|million|billion)|[kmb]|[ \t]+[kmb](?!\/)`;
 // A magnitude counts only where its word ends, so "$5 but", "$40 B2B" and "$5 M&A" stay as written.
 const SCALED = String.raw`(${AMOUNT})(?:(${MAGNITUDE})(?![a-z\d&]))?`;
-const DASH = String.raw`[ \t]*[-\u2013][ \t]*`;
+// Typeset ranges close the dash up, so a spaced one is punctuation: "$2,400 - $28,800" is two figures.
+const DASH = String.raw`[-\u2013]`;
 const CURRENCY_RE = new RegExp(String.raw`\$\s*${SCALED}`, 'gi');
 const PERCENT_RE = new RegExp(String.raw`(${AMOUNT})\s*%`, 'g');
 // "X to Y" stays two figures, since "from $26k to $20k" is a trajectory rather than a range.
 const CURRENCY_RANGES = [
-  new RegExp(String.raw`\$\s*${SCALED}${DASH}\$?[ \t]*${SCALED}`, 'gi'),
+  new RegExp(String.raw`\$\s*${SCALED}${DASH}(?:\$[ \t]*)?${SCALED}`, 'gi'),
   new RegExp(String.raw`between[ \t]+\$\s*${SCALED}[ \t]+and[ \t]+\$\s*${SCALED}`, 'gi'),
 ];
 const PERCENT_RANGES = [
@@ -129,13 +130,13 @@ function readClaims(text: string): Claim[] {
     const end = at + m[0].length;
     if (found.every((f) => end <= f.at || at >= f.end)) found.push({ at, end, claim });
   };
-  // A range runs upward, so "$7,200 - $1,200" and "9% - 2% lower" stay two figures each.
+  // A range runs upward, so "$7,200-$1,200" is two figures and "In 2024-25%" is 25% alone.
   const addRange = (m: RegExpMatchArray, claim: Claim) => {
     if (claim.low.value <= claim.high!.value) add(m, claim);
   };
   for (const re of CURRENCY_RANGES) {
     for (const m of text.matchAll(re)) {
-      // "$74,000 - 61% of sales" is a dollar figure and a share.
+      // Otherwise "$5-10%" would run from $5 to $10.
       if (/^\s*%/.test(text.slice(m.index! + m[0].length))) continue;
       addRange(m, currencyRange(m));
     }
