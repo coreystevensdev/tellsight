@@ -57,6 +57,70 @@ async function revenueTotal(filters?: Parameters<typeof getChartData>[1]): Promi
   return data.revenueTrend.reduce((sum, point) => sum + point.revenue, 0);
 }
 
+// The category list behind the dashboard's filter dropdown is built two
+// different ways in getChartData: a SELECT DISTINCT ... ORDER BY category when a
+// date filter is active, and a JS Set plus .sort() when one is not. Those are two
+// different sort implementations over the same values, and charts.test.ts covers
+// each path with the fixture ['Payroll','Rent','Utilities'], which is uniformly
+// capitalised and therefore cannot tell them apart.
+let catOrgId: number;
+let catDatasetId: number;
+
+beforeAll(async () => {
+  const [org] = await dbAdmin
+    .insert(orgs)
+    .values({ name: 'chart categories', slug: `${suffix}-cats` })
+    .returning({ id: orgs.id });
+  catOrgId = org!.id;
+  createdOrgs.push(catOrgId);
+
+  const [dataset] = await dbAdmin
+    .insert(datasets)
+    .values({ orgId: catOrgId, name: 'Categories' })
+    .returning({ id: datasets.id });
+  catDatasetId = dataset!.id;
+
+  // Mixed case on purpose. A CSV upload only trims the category column and the
+  // Shopify adapter uses the product title, so a real dataset mixes case freely.
+  // 'advertising' is the only category with no row inside the March window, which
+  // is the case the extra DISTINCT query exists to handle.
+  await insertBatch(
+    catOrgId,
+    catDatasetId,
+    [
+      { category: 'advertising', parentCategory: 'Expenses', date: new Date('2026-01-10'), amount: '10.00' },
+      { category: 'Rent', parentCategory: 'Expenses', date: new Date('2026-01-11'), amount: '20.00' },
+      { category: 'bank fees', parentCategory: 'Expenses', date: new Date('2026-03-12'), amount: '30.00' },
+      { category: 'Utilities', parentCategory: 'Expenses', date: new Date('2026-03-13'), amount: '40.00' },
+    ],
+    dbAdmin,
+  );
+});
+
+async function categories(filters?: Parameters<typeof getChartData>[1]): Promise<string[]> {
+  const data = await getChartData(catOrgId, filters, undefined, dbAdmin, catDatasetId);
+  return data.availableCategories;
+}
+
+describe('getChartData category list', () => {
+  // FilterBar maps this array straight to its dropdown options with no re-sort,
+  // so whatever order comes back here is the order the owner sees. Applying a
+  // date range must not reshuffle it.
+  it('comes back in the same order whether or not a date filter is active', async () => {
+    const unfiltered = await categories();
+    const filtered = await categories({ dateFrom: new Date('2026-01-01') });
+
+    expect(filtered).toEqual(unfiltered);
+  });
+
+  // The stated reason the DISTINCT query exists: a filter that hides every row of
+  // a category must not remove the category from the dropdown, or the owner
+  // cannot filter their way back to it.
+  it('keeps a category whose only rows fall outside the filter window', async () => {
+    expect(await categories({ dateFrom: new Date('2026-03-01') })).toContain('advertising');
+  });
+});
+
 describe('getChartData date filtering against real Postgres', () => {
   it('sums every month when no range is given', async () => {
     expect(await revenueTotal()).toBe(700);

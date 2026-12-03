@@ -4,15 +4,13 @@ import type { CreateAlertRuleInput, UpdateAlertRuleInput } from 'shared/schemas'
 import { db, dbAdmin, type DbTransaction } from '../../lib/db.js';
 import { ConflictError } from '../../lib/appError.js';
 import { alertRules } from '../schema.js';
+import { isUniqueViolation } from '../pgErrors.js';
 
 export type AlertRuleRow = typeof alertRules.$inferSelect;
 
-// postgres.js maps the Postgres unique_violation SQLSTATE onto err.code, and
-// idx_alert_rules_org_kind_active is the only unique constraint this table
-// has, so a 23505 here always means the same-kind guard tripped.
-function isDuplicateKindError(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && 'code' in err && err.code === '23505';
-}
+// idx_alert_rules_org_kind_active is the only unique constraint on this table,
+// so a unique violation here always means the same-kind guard tripped and the
+// kind can be named in the message.
 
 export async function getByOrgId(
   orgId: number,
@@ -58,7 +56,7 @@ export async function create(
       .returning();
     return row!;
   } catch (err) {
-    if (isDuplicateKindError(err)) {
+    if (isUniqueViolation(err)) {
       throw new ConflictError(`An active ${input.kind} alert rule already exists for this org`);
     }
     throw err;
@@ -93,7 +91,7 @@ export async function update(
       .returning();
     return row ?? null;
   } catch (err) {
-    if (isDuplicateKindError(err)) {
+    if (isUniqueViolation(err)) {
       throw new ConflictError(`An active ${input.kind} alert rule already exists for this org`);
     }
     throw err;

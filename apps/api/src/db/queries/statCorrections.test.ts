@@ -89,7 +89,8 @@ describe('createCorrection', () => {
   });
 
   it('throws ConflictError when a unique_violation is raised', async () => {
-    const { client } = insertClient([], { code: '23505' });
+    // Wrapped the way drizzle throws it; see alertRules.test.ts.
+    const { client } = insertClient([], { cause: { code: '23505' } });
 
     await expect(createCorrection({ ...baseInput, appliesGoingForward: true }, client)).rejects.toThrow(
       'A pending or approved correction already exists for this stat',
