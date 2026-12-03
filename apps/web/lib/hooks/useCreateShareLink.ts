@@ -75,12 +75,15 @@ export function useCreateShareLink() {
   const retryClipboard = useCallback(async (url: string): Promise<boolean> => {
     // Nothing awaits before the write: Safari refuses a clipboard write that has left the click.
     const request = latestRequest.current;
+    const isSuperseded = () => request !== latestRequest.current;
     try {
       await navigator.clipboard.writeText(url);
     } catch {
+      // After a copy that worked the field is hidden, so a refusal here has to show it.
+      if (!isSuperseded()) setClipboardFailed(true);
       return false;
     }
-    if (request !== latestRequest.current) return false;
+    if (isSuperseded()) return false;
     setClipboardFailed(false);
     return true;
   }, []);

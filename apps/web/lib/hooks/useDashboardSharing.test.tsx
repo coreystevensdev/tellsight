@@ -112,6 +112,18 @@ describe('useDashboardSharing, copy link', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('puts the link in the field when the clipboard refuses a click after a successful copy', async () => {
+    render(<Harness {...DASHBOARD} />);
+    await clickCopyLink();
+    expect(screen.queryByRole('textbox')).toBeNull();
+
+    refuseClipboard();
+    await clickCopyLink();
+
+    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveValue(LINK);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['the dataset changes', { datasetId: 6 }],
     ['the summary changes', { summary: 'Revenue fell 3%.' }],
@@ -193,5 +205,27 @@ describe('useDashboardSharing, copy link', () => {
 
     expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveValue(newer);
     expect(screen.queryByText('Link copied!')).toBeNull();
+  });
+
+  it('keeps the field shut for a newer link that copied when a second-click copy of the old one is refused late', async () => {
+    const { rerender } = await makeLinkTheClipboardRefuses();
+    const write = Promise.withResolvers<void>();
+    writeText.mockReturnValueOnce(write.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(writeText).toHaveBeenCalledTimes(2);
+
+    rerender(<Harness {...DASHBOARD} datasetId={6} />);
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ data: { url: 'https://tellsight.example/share/n3w' } }),
+    } as Response);
+    await clickCopyLink();
+    expect(screen.queryByRole('textbox')).toBeNull();
+
+    await act(async () =>
+      write.reject(new DOMException('Document is not focused.', 'NotAllowedError')),
+    );
+
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 });
