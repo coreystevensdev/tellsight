@@ -114,6 +114,22 @@ describe('digestHistory stays inside its org', () => {
     expect(rows.every((r) => r.orgId === orgA)).toBe(true);
     expect(rows.map((r) => r.subjectLine)).toEqual(['week2-a', 'week1-a']);
   });
+
+  // The other half of the retry story, and the half that lives entirely in the
+  // schema: saveDigestHistory is onConflictDoNothing on (org_id, week_start), so
+  // the idx_digest_history_org_week unique index is what stops a re-enqueued
+  // send job recording the same week twice. digestHistory.test.ts says as much
+  // and then defers to the index, which nothing asked to exist.
+  //
+  // First write wins, not last. A delivery record is immutable, so a retry must
+  // not rewrite the subject line of a digest that already went out.
+  it('records a week once, keeping the first write, when a send job is retried', async () => {
+    await seedDigest(orgA, WEEK_2, 'week2-retried');
+
+    const rows = await getTrailingDigests(orgA, 10, dbAdmin);
+    expect(rows.length).toBe(2);
+    expect(rows.map((r) => r.subjectLine)).toEqual(['week2-a', 'week1-a']);
+  });
 });
 
 describe('admin org detail stays inside the requested org', () => {
