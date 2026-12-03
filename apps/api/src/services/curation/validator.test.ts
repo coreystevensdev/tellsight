@@ -21,7 +21,7 @@ function totalStat(value: number, count = 12): ComputedStat {
   };
 }
 
-function breakdown(value: number, percentage: number, total: number): ComputedStat {
+function breakdown(value: number, percentage: number, absoluteTotal: number): ComputedStat {
   return {
     statType: StatType.CategoryBreakdown,
     category: 'Acme Corp',
@@ -29,7 +29,7 @@ function breakdown(value: number, percentage: number, total: number): ComputedSt
     sampleSize: 12,
     details: {
       percentage,
-      absoluteTotal: total,
+      absoluteTotal,
       transactionCount: 12,
       min: 18000,
       max: 52000,
@@ -58,7 +58,7 @@ function trend(growth: number, first: number, last: number): ComputedStat {
 
 describe('validateSummary', () => {
   it('returns clean when every number in the summary matches a stat value', () => {
-    const stats = [totalStat(629000), breakdown(520000, 83, 629000)];
+    const stats = [totalStat(629000), breakdown(520000, 83, 520000)];
     const summary = 'Revenue totaled $629,000 with Acme at 83% of the book.';
 
     const report = validateSummary(summary, stats);
@@ -104,13 +104,23 @@ describe('validateSummary', () => {
   });
 
   it('allows the v1.2 counterfactual remainder for concentration findings', () => {
-    // Acme 83% of $629k → others = 629000 * 0.17 = 106930; /12 ≈ 8911
-    const stats = [breakdown(520000, 83, 629000)];
+    // Acme is 83% of revenue at $520,000, so everyone else is 520000 * 17 / 83 = 106,506, about $8,876 a month.
+    const stats = [breakdown(520000, 83, 520000)];
     const summary = 'If Acme stepped back, the remaining book runs closer to $8,900/month.';
 
     const report = validateSummary(summary, stats);
 
     expect(report.status).toBe('clean');
+  });
+
+  it('derives the rest of revenue from the share the category is of it', () => {
+    const stats = [breakdown(83000, 83, 83000)];
+
+    const right = validateSummary('Everyone else brought in $17,000, about $1,417 a month.', stats);
+    const scaledByTheShare = validateSummary('Everyone else brought in $14,110, about $1,176 a month.', stats);
+
+    expect(right.unmatchedNumbers).toEqual([]);
+    expect(scaledByTheShare.unmatchedNumbers.map((u) => u.value)).toEqual([14110, 1176]);
   });
 
   it('accepts k/M suffix variants of stat values within tolerance', () => {
@@ -218,7 +228,7 @@ describe('validateSummary', () => {
   });
 
   it('flags percentages not present in the stats', () => {
-    const stats = [breakdown(520000, 83, 629000)];
+    const stats = [breakdown(520000, 83, 520000)];
     const summary = 'Acme is 95% of your revenue this year.';
 
     const report = validateSummary(summary, stats);
@@ -239,7 +249,7 @@ describe('validateSummary', () => {
   it('handles multi-stat fixtures (Acme scenario end-to-end)', () => {
     const stats = [
       totalStat(629000),
-      breakdown(520000, 83, 629000),
+      breakdown(520000, 83, 520000),
       trend(188, 18000, 52000),
     ];
     const summary =

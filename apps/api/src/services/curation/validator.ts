@@ -207,12 +207,12 @@ function buildAllowedSets(stats: ComputedStat[], referenceText: string): Allowed
     }
   }
 
-  // v1.2 counterfactual: non-dominant remainder and monthly run-rates
+  // v1.2 counterfactual. absoluteTotal is the category's own total, so the rest is (100 - p) / p of it.
   for (const s of stats) {
     if (s.statType === StatType.CategoryBreakdown) {
       const { percentage, absoluteTotal } = s.details;
       if (percentage > 0 && percentage < 100) {
-        const nonDominant = (absoluteTotal * (100 - percentage)) / 100;
+        const nonDominant = (absoluteTotal * (100 - percentage)) / percentage;
         derived.add(nonDominant);
         derived.add(nonDominant / 12);
         derived.add(absoluteTotal / 12);
