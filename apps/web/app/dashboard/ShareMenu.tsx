@@ -116,7 +116,7 @@ interface ShareFabProps {
   onGenerate: () => Promise<void>;
   onDownload: () => void;
   onCopy: () => Promise<void>;
-  onCopyLink?: () => Promise<void>;
+  onCopyLink?: () => Promise<boolean>;
   linkStatus?: LinkStatus;
   linkClipboardFailed?: boolean;
   onExportPdf?: () => Promise<void>;

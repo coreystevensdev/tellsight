@@ -24,7 +24,8 @@ export function useDashboardSharing(
   const { status: pdfStatus, exportPdf } = useExportPdf(captureRef);
 
   const copyLink = useCallback(async () => {
-    if (datasetId != null) await createLink(datasetId);
+    if (datasetId == null) return false;
+    return createLink(datasetId);
   }, [datasetId, createLink]);
 
   return {

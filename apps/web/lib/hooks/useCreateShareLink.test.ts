@@ -138,4 +138,80 @@ describe('useCreateShareLink', () => {
 
     expect(result.current.status).toBe('error');
   });
+
+  // ShareOptions shows "Link copied!" on this value alone.
+  it('resolves true once the link is on the clipboard', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ data: { url: 'http://x/share/t' } }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+
+    let copied: boolean | undefined;
+    await act(async () => {
+      copied = await result.current.createLink(5);
+    });
+
+    expect(copied).toBe(true);
+  });
+
+  it('resolves false when the link was created but the clipboard refused it', async () => {
+    mockWriteText.mockRejectedValueOnce(new Error('Clipboard permission denied'));
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ data: { url: 'http://x/share/t' } }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+
+    let copied: boolean | undefined;
+    await act(async () => {
+      copied = await result.current.createLink(5);
+    });
+
+    expect(copied).toBe(false);
+  });
+
+  it('resolves false when the request fails', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: () => Promise.resolve({ error: { message: 'Internal error' } }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+
+    let copied: boolean | undefined;
+    await act(async () => {
+      copied = await result.current.createLink(5);
+    });
+
+    expect(copied).toBe(false);
+  });
+
+  it('reports a dataset with no cached summary as no_summary rather than an error', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: () =>
+        Promise.resolve({
+          error: {
+            code: 'SUMMARY_NOT_CACHED',
+            message: 'Generate an AI summary first, no cached summary exists for this dataset',
+          },
+        }),
+    } as Response);
+
+    const { result } = renderHook(() => useCreateShareLink());
+
+    let copied: boolean | undefined;
+    await act(async () => {
+      copied = await result.current.createLink(5);
+    });
+
+    expect(result.current.status).toBe('no_summary');
+    expect(result.current.shareUrl).toBeNull();
+    expect(copied).toBe(false);
+  });
 });

@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { ANALYTICS_EVENTS } from 'shared/constants';
 import { trackClientEvent } from '@/lib/analytics';
 
-type LinkStatus = 'idle' | 'creating' | 'done' | 'error';
+type LinkStatus = 'idle' | 'creating' | 'done' | 'no_summary' | 'error';
 
 const TIMEOUT_MS = 10_000;
 
@@ -14,7 +14,7 @@ export function useCreateShareLink() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [clipboardFailed, setClipboardFailed] = useState(false);
 
-  const createLink = useCallback(async (datasetId: number) => {
+  const createLink = useCallback(async (datasetId: number): Promise<boolean> => {
     setStatus('creating');
     setShareUrl(null);
     setErrorMsg(null);
@@ -35,6 +35,10 @@ export function useCreateShareLink() {
 
       if (!res.ok) {
         const body = await res.json().catch(() => null);
+        if (body?.error?.code === 'SUMMARY_NOT_CACHED') {
+          setStatus('no_summary');
+          return false;
+        }
         throw new Error(body?.error?.message ?? `Request failed (${res.status})`);
       }
 
@@ -47,13 +51,16 @@ export function useCreateShareLink() {
 
       try {
         await navigator.clipboard.writeText(data.url);
+        return true;
       } catch {
         setClipboardFailed(true);
+        return false;
       }
     } catch (err) {
       clearTimeout(timer);
       setErrorMsg(err instanceof Error ? err.message : 'Could not create the share link.');
       setStatus('error');
+      return false;
     }
   }, []);
 

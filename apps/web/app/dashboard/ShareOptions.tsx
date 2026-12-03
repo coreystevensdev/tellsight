@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, FileText, Link2, Loader2 } from 'lucide-react';
 
 export type ShareStatus = 'idle' | 'generating' | 'done' | 'error';
-export type LinkStatus = 'idle' | 'creating' | 'done' | 'error';
+export type LinkStatus = 'idle' | 'creating' | 'done' | 'no_summary' | 'error';
 export type PdfStatus = 'idle' | 'generating' | 'done' | 'error';
 
 export interface ShareOptionsProps {
@@ -12,7 +12,8 @@ export interface ShareOptionsProps {
   onGenerate: () => Promise<void>;
   onDownload: () => void;
   onCopy: () => Promise<void>;
-  onCopyLink?: () => Promise<void>;
+  // Resolves true only once the link is on the clipboard.
+  onCopyLink?: () => Promise<boolean>;
   linkStatus?: LinkStatus;
   linkClipboardFailed?: boolean;
   onExportPdf?: () => Promise<void>;
@@ -61,8 +62,7 @@ export function ShareOptions({
 
   const copyLink = useCallback(async () => {
     if (!onCopyLink) return;
-    await onCopyLink();
-    showFeedback('linked');
+    if (await onCopyLink()) showFeedback('linked');
   }, [onCopyLink, showFeedback]);
 
   const exportPdf = useCallback(async () => {
@@ -123,6 +123,11 @@ export function ShareOptions({
       {linkStatus === 'error' && (
         <p className="px-3 py-2 text-sm text-destructive" role="status" aria-live="polite">
           Failed to create link. Try again.
+        </p>
+      )}
+      {linkStatus === 'no_summary' && (
+        <p className="px-3 py-2 text-xs text-warning" role="status" aria-live="polite">
+          This summary is out of date or was not saved, so it cannot be shared.
         </p>
       )}
       {linkClipboardFailed && (

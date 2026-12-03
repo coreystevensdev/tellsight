@@ -334,6 +334,26 @@ The two are distinguishable, and that is fine: the format check tells an attacke
 only that tokens are 64 hex characters, which is already obvious from any real
 link, while saving a database round trip on garbage input.
 
+Creating a link copies the dataset's cached summary into it:
+
+```bash
+curl -s -b jar.txt localhost:3001/shares \
+  -H 'Content-Type: application/json' \
+  -d '{"datasetId":5}'
+```
+
+That is a 201 carrying the share's `id`, its `url`, the raw `token` and
+`expiresAt`. A dataset with no current cached summary gets a 409 instead. That
+includes a summary the dashboard is still showing, either because an upload, a
+sync or a stat correction has since marked it stale, or because the validator
+marked it suspicious and it was never stored:
+
+```json
+{"error":{"code":"SUMMARY_NOT_CACHED","message":"Generate an AI summary first, no cached summary exists for this dataset"}}
+```
+
+The dashboard keys its message on the code, not the text.
+
 ## Analytics
 
 ```bash

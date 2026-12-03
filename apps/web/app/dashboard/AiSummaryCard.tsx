@@ -38,7 +38,7 @@ interface AiSummaryCardProps {
   onShareDownload?: () => void;
   onShareCopy?: () => Promise<void>;
   shareState?: ShareStatus;
-  onShareCopyLink?: () => Promise<void>;
+  onShareCopyLink?: () => Promise<boolean>;
   shareLinkStatus?: LinkStatus;
   shareLinkClipboardFailed?: boolean;
   onExportPdf?: () => Promise<void>;
