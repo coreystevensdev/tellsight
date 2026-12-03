@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
+import { DrizzleQueryError } from 'drizzle-orm';
 
 // One test here stands up a real HTTP server and aborts a real client socket,
 // because res.destroyed and res.writableEnded cannot be observed through a
@@ -434,13 +435,43 @@ describe('streamToSSE', () => {
       expect.objectContaining({
         datasetId: 42,
         tier: 'pro',
-        invalidRefs: ['ghost'],
+        invalidRefCount: 1,
       }),
     );
 
     expect(mockStoreSummary).toHaveBeenCalled();
     const call = mockStoreSummary.mock.calls[0]!;
     expect(call[0]).toMatchObject({ orgId: 1, datasetId: 42, content: 'runway  ok' });
+  });
+
+  it('counts made-up cite ids instead of recording them, since an id can carry a customer name', async () => {
+    const madeUp = '42:Total:Acme Bakery:2026';
+    const text = `Revenue held up <cite id="${madeUp}"/> this year.`;
+    mockStreamInterpretation.mockImplementationOnce(
+      async (_prompt: string, onText: (d: string) => void) => {
+        onText(text);
+        return { fullText: text, usage: { inputTokens: 100, outputTokens: 20 } };
+      },
+    );
+    mockValidateCiteRefs.mockReturnValueOnce({ invalidRefs: [madeUp] });
+
+    const { res } = createMockRes();
+    const { streamToSSE } = await import('./streamHandler.js');
+    await streamToSSE(res, 1, 42, 99, 'pro');
+
+    expect(mockTrackEvent).toHaveBeenCalledWith(1, 99, 'ai.cite_ref_invalid', {
+      datasetId: 42,
+      tier: 'pro',
+      promptVersion: expect.any(String),
+      invalidRefCount: 1,
+    });
+    const { logger } = await import('../../lib/logger.js');
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ invalidRefCount: 1 }),
+      'AI summary referenced unknown stat instance IDs, stripped before cache',
+    );
+    const recorded = JSON.stringify([mockTrackEvent.mock.calls, (logger.warn as Mock).mock.calls]);
+    expect(recorded).not.toContain('Acme Bakery');
   });
 
   it('does not emit the validation event when the validator returns clean', async () => {
@@ -949,9 +980,47 @@ describe('streamToSSE', () => {
     // verify warning was logged, not an unhandled rejection
     const { logger } = await import('../../lib/logger.js');
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ err: 'DB constraint violation' }),
+      expect.objectContaining({ errName: 'Error' }),
       'failed to cache AI summary, stream already delivered',
     );
+  });
+
+  it('logs a failed cache write by type and code, since the query error prints the summary', async () => {
+    const summary = 'Revenue at Acme Bakery reached $87,000.';
+    mockStreamInterpretation.mockImplementationOnce(
+      async (_prompt: string, onText: (d: string) => void) => {
+        onText(summary);
+        return { fullText: summary, usage: { inputTokens: 100, outputTokens: 20 } };
+      },
+    );
+    const violation = Object.assign(
+      new Error('insert or update on table "ai_summaries" violates foreign key constraint'),
+      { code: '23503' },
+    );
+    mockStoreSummary.mockRejectedValueOnce(
+      new DrizzleQueryError(
+        'insert into "ai_summaries" ("org_id", "dataset_id", "content") values ($1, $2, $3)',
+        [1, 42, summary],
+        violation,
+      ),
+    );
+
+    const { res } = createMockRes();
+    const { streamToSSE } = await import('./streamHandler.js');
+    await streamToSSE(res, 1, 42, 99, 'pro');
+
+    const { logger } = await import('../../lib/logger.js');
+    const warnings = (logger.warn as Mock).mock.calls;
+    const failedWrite = warnings.find(
+      (call) => call[1] === 'failed to cache AI summary, stream already delivered',
+    );
+    expect(failedWrite?.[0]).toEqual({
+      orgId: 1,
+      datasetId: 42,
+      errName: 'DrizzleQueryError',
+      pgCode: '23503',
+    });
+    expect(JSON.stringify(warnings)).not.toContain('Acme Bakery');
   });
 
   it('calls res.end only once on double-end race', async () => {

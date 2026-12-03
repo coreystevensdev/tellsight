@@ -61,15 +61,17 @@ export async function finalizeStreamSummary({
   const citeReport = validateCiteRefs(cachedText, pipelineStats, datasetId);
   if (citeReport.invalidRefs.length > 0) {
     cachedText = stripInvalidCiteRefs(cachedText, citeReport.invalidRefs);
+    // The model writes these ids, category segment included, so only the count is recorded.
+    const invalidRefCount = citeReport.invalidRefs.length;
     logger.warn(
-      { orgId, datasetId, invalidRefs: citeReport.invalidRefs, promptVersion },
+      { orgId, datasetId, invalidRefCount, promptVersion },
       'AI summary referenced unknown stat instance IDs, stripped before cache',
     );
     trackEvent(orgId, userId, ANALYTICS_EVENTS.AI_CITE_REF_INVALID, {
       datasetId,
       tier,
       promptVersion,
-      invalidRefs: citeReport.invalidRefs,
+      invalidRefCount,
     });
   }
 
@@ -150,8 +152,15 @@ export async function finalizeStreamSummary({
     });
     logger.info({ orgId, datasetId }, 'AI summary streamed and cached');
   } catch (cacheErr) {
+    // drizzle's query error puts the insert's params, summary text included, in its message,
+    // and leaves its name as "Error", so this logs the class and the driver's code instead.
     logger.warn(
-      { orgId, datasetId, err: (cacheErr as Error).message },
+      {
+        orgId,
+        datasetId,
+        errName: (cacheErr as object | null)?.constructor?.name,
+        pgCode: (cacheErr as { cause?: { code?: unknown } } | null)?.cause?.code,
+      },
       'failed to cache AI summary, stream already delivered',
     );
   }
