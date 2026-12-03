@@ -122,8 +122,9 @@ export async function finalizeStreamSummary({
     });
   }
 
-  // A cached row reaches every later view and share link until something marks it stale.
-  if (validationReport.status === 'suspicious') {
+  // A cached row reaches every later view and share link until something marks it stale,
+  // so only these two statuses get one and a status added later stays out until listed.
+  if (validationReport.status !== 'clean' && validationReport.status !== 'warnings') {
     aiSummaryNotCachedTotal.inc({ tier });
     logger.warn(
       {

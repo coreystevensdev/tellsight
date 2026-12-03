@@ -608,6 +608,22 @@ describe('streamToSSE', () => {
         expect.objectContaining({ orgId: 1, datasetId: 42, content: 'Revenue reached $87,000.' }),
       );
     });
+
+    it('keeps a status it has never seen out of the cache', async () => {
+      streamOnce('Revenue reached $87,000.');
+      mockValidateSummary.mockReturnValueOnce({
+        status: 'unreviewed',
+        numbersChecked: 1,
+        allowedValueCount: 12,
+        unmatchedNumbers: [],
+      });
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(mockStoreSummary).not.toHaveBeenCalled();
+    });
   });
 
   describe('checking the text it stores', () => {
