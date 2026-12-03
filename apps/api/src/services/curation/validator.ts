@@ -275,6 +275,16 @@ function buildAllowedSets(stats: ComputedStat[], referenceText: string): Allowed
     }
   }
 
+  // The run-rate is per month: over a year, or over whichever "over N months" a stat line printed.
+  const spans = new Set([12]);
+  for (const s of stats) {
+    if (s.statType === StatType.Trend) spans.add(s.details.dataPoints);
+    if (s.statType === StatType.CashFlow) spans.add(s.details.trailingMonths);
+    if (s.statType === StatType.TaxSetAside || s.statType === StatType.CustomerConcentration) {
+      spans.add(s.details.monthsCovered);
+    }
+  }
+
   // v1.2 counterfactual. absoluteTotal is the category's own total, so the rest is (100 - p) / p of it.
   for (const s of stats) {
     if (s.statType === StatType.CategoryBreakdown) {
@@ -282,8 +292,10 @@ function buildAllowedSets(stats: ComputedStat[], referenceText: string): Allowed
       if (percentage > 0 && percentage < 100) {
         const nonDominant = (absoluteTotal * (100 - percentage)) / percentage;
         derived.add(nonDominant);
-        derived.add(nonDominant / 12);
-        derived.add(absoluteTotal / 12);
+        for (const n of spans) {
+          derived.add(nonDominant / n);
+          derived.add(absoluteTotal / n);
+        }
       }
     }
   }

@@ -128,6 +128,92 @@ describe('validateSummary', () => {
     expect(scaledByTheShare.unmatchedNumbers.map((u) => u.value)).toEqual([14110, 1176]);
   });
 
+  it.each([
+    [
+      'a trend',
+      (n: number): ComputedStat => ({
+        statType: StatType.Trend,
+        category: 'Pastries',
+        value: 0,
+        sampleSize: n,
+        details: {
+          slope: 5,
+          intercept: 400,
+          growthPercent: 10,
+          dataPoints: n,
+          firstValue: 400,
+          lastValue: 440,
+          firstPeriod: '2025-03',
+          lastPeriod: '2025-10',
+        },
+      }),
+      8,
+    ],
+    [
+      'cash flow',
+      (n: number): ComputedStat => ({
+        statType: StatType.CashFlow,
+        category: null,
+        value: -500,
+        sampleSize: n,
+        details: {
+          monthlyNet: -500,
+          trailingMonths: n,
+          direction: 'burning',
+          monthsBurning: n,
+          recentMonths: [],
+        },
+      }),
+      3,
+    ],
+    [
+      'the tax set-aside',
+      (n: number): ComputedStat => ({
+        statType: StatType.TaxSetAside,
+        category: null,
+        value: 4500,
+        sampleSize: n,
+        details: {
+          netProfit: 18000,
+          ratePercent: 25,
+          setAside: 4500,
+          monthsCovered: n,
+          revenue: 60000,
+          expenses: 42000,
+        },
+      }),
+      9,
+    ],
+    [
+      'customer concentration',
+      (n: number): ComputedStat => ({
+        statType: StatType.CustomerConcentration,
+        category: null,
+        value: 55,
+        sampleSize: n,
+        details: {
+          topCustomer: 'Harbor Co',
+          topCustomerRevenue: 55000,
+          sharePercent: 55,
+          totalRevenue: 100000,
+          attributedRevenue: 100000,
+          unattributedRevenue: 0,
+          customerCount: 4,
+          monthsCovered: n,
+        },
+      }),
+      7,
+    ],
+  ])('derives the run-rate over the months %s printed', (_, spanStat, n) => {
+    const acme = Math.round(83000 / n).toLocaleString('en-US');
+    const rest = Math.round(17000 / n).toLocaleString('en-US');
+    const summary = `Acme brings in about $${acme} a month, and everyone else about $${rest}.`;
+
+    const report = validateSummary(summary, [breakdown(83000, 83, 83000), spanStat(n)]);
+
+    expect(report.unmatchedNumbers).toEqual([]);
+  });
+
   it('accepts k/M suffix variants of stat values within tolerance', () => {
     const stats = [totalStat(63000)];
     const summary = 'December closed at $63k, a strong finish.';
