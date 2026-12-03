@@ -740,6 +740,15 @@ describe('validateSummary, figures rounded the way the prompt asks', () => {
 
     expect(report.unmatchedNumbers).toEqual([]);
   });
+
+  it.each([
+    ['$1.50M', totalStat(1450000)],
+    ['15.0%', trend(14.6, 1000, 1100)],
+  ])('refuses %s, since a zero after the point counts', (figure, stat) => {
+    const report = validateSummary(`About ${figure}.`, [stat]);
+
+    expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual([figure]);
+  });
 });
 
 describe('validateSummary, ranges', () => {

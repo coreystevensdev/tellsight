@@ -96,7 +96,8 @@ function written(amount: string, magnitude?: string): Written {
     value: parseFloat(digits) * scale,
     place: point === -1 ? scale : scale / 10 ** (digits.length - point - 1),
     sigFigs: significant.length,
-    trailingZeros: significant.length - significant.replace(/0+$/, '').length,
+    // "15.0%" claims a tenth, while "$120,000" may claim only two figures.
+    trailingZeros: point === -1 ? significant.length - significant.replace(/0+$/, '').length : 0,
   };
 }
 
