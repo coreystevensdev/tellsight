@@ -33,9 +33,12 @@ export interface ValidateOptions {
   referenceText?: string;
 }
 
-// A magnitude counts only where its word ends, so "$5 but" and "$5 months" stay $5.
-const CURRENCY_RE = /\$\s*([\d,]+(?:\.\d+)?|\.\d+)(?:\s*(thousand|million|billion|bn|mm|mn|k|m|b)(?![a-z]))?/gi;
-const PERCENT_RE = /(\d+(?:\.\d+)?)\s*%/g;
+const AMOUNT = String.raw`\d+(?:,\d{3})*(?:\.\d+)?|\.\d+`;
+// The prompt itself writes "$X/mo" and "$11k/month", so a slash rules out only a spaced letter ("$4,000 m/m").
+const MAGNITUDE = String.raw`[ \t]*(?:thousand|million|billion|bn|mm|mn)|-(?:thousand|million|billion)|[kmb]|[ \t]+[kmb](?!\/)`;
+// A magnitude counts only where its word ends, so "$5 but", "$5 months" and "$40 B2B" stay as written.
+const CURRENCY_RE = new RegExp(String.raw`\$\s*(${AMOUNT})(?:(${MAGNITUDE})(?![a-z\d]))?`, 'gi');
+const PERCENT_RE = new RegExp(String.raw`(${AMOUNT})\s*%`, 'g');
 // The low end of "3-9%", which PERCENT_RE misses because only the high end has the sign.
 const RANGE_LOW_RE = /(\d+(?:\.\d+)?)\s*-\s*(?=\d+(?:\.\d+)?\s*%)/g;
 const SUFFIX_MULT: Record<string, number> = {
@@ -58,10 +61,14 @@ interface AllowedSets {
   percent: number[];
 }
 
+function parseAmount(written: string): number {
+  return parseFloat(written.replace(/,/g, ''));
+}
+
 function parseCurrency(match: RegExpMatchArray): number {
-  const base = parseFloat(match[1]!.replace(/,/g, ''));
-  const suffix = match[2];
-  return suffix ? base * SUFFIX_MULT[suffix.toLowerCase()]! : base;
+  const base = parseAmount(match[1]!);
+  const suffix = match[2]?.replace(/[^a-z]/gi, '').toLowerCase();
+  return suffix ? base * SUFFIX_MULT[suffix]! : base;
 }
 
 function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
@@ -188,7 +195,7 @@ function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {
 // These stay out of the pairwise sums, since a benchmark plus a stat total was never printed.
 function addPrintedFigures(text: string, sets: AllowedSets): void {
   for (const m of text.matchAll(CURRENCY_RE)) sets.currency.push(parseCurrency(m));
-  for (const m of text.matchAll(PERCENT_RE)) sets.percent.push(parseFloat(m[1]!));
+  for (const m of text.matchAll(PERCENT_RE)) sets.percent.push(parseAmount(m[1]!));
   for (const m of text.matchAll(RANGE_LOW_RE)) sets.percent.push(parseFloat(m[1]!));
 }
 
@@ -268,7 +275,7 @@ export function validateSummary(
   }
 
   for (const match of text.matchAll(PERCENT_RE)) {
-    const value = parseFloat(match[1]!);
+    const value = parseAmount(match[1]!);
     numbersChecked++;
     if (!isAllowed(value, allowed.percent, tolerancePercent, HALF_PRINTED_UNIT.percent)) {
       unmatched.push({ raw: match[0], value, kind: 'percent' });

@@ -56,6 +56,11 @@ function trend(growth: number, first: number, last: number): ComputedStat {
   };
 }
 
+// With no stats nothing can match, so every figure the scanner reads comes back unmatched.
+function figuresIn(text: string): number[] {
+  return validateSummary(text, []).unmatchedNumbers.map((u) => u.value);
+}
+
 describe('validateSummary', () => {
   it('returns clean when every number in the summary matches a stat value', () => {
     const stats = [totalStat(629000), breakdown(520000, 83, 520000)];
@@ -141,17 +146,44 @@ describe('validateSummary', () => {
   it('reads every magnitude word and abbreviation as the number it names', () => {
     const summary = 'Costs ran $2.4 million, $1.2bn, $3MM, $5mn, $7 thousand, $2 Billion and $.5M.';
 
-    const values = validateSummary(summary, []).unmatchedNumbers.map((u) => u.value);
-
-    expect(values).toEqual([2.4e6, 1.2e9, 3e6, 5e6, 7e3, 2e9, 5e5]);
+    expect(figuresIn(summary)).toEqual([2.4e6, 1.2e9, 3e6, 5e6, 7e3, 2e9, 5e5]);
   });
 
   it('leaves the amount alone when the next word only starts like a magnitude', () => {
-    const summary = 'It cost $5 but saved $5 more over $5 months.';
+    expect(figuresIn('It cost $5 but saved $5 more over $5 months.')).toEqual([5, 5, 5]);
+  });
 
-    const values = validateSummary(summary, []).unmatchedNumbers.map((u) => u.value);
+  it('leaves the amount alone when a magnitude letter starts an abbreviation', () => {
+    const summary = 'Plans start at $40 B2B, held $4,000 m/m, fell $5 b/c of it.';
 
-    expect(values).toEqual([5, 5, 5]);
+    expect(figuresIn(summary)).toEqual([40, 4000, 5]);
+  });
+
+  it('keeps the magnitude on a per-month rate', () => {
+    expect(figuresIn('Payroll runs $4k/mo.')).toEqual([4000]);
+  });
+
+  it('reads a hyphenated magnitude word', () => {
+    expect(figuresIn('A $2.4-million year.')).toEqual([2.4e6]);
+  });
+
+  it('does not take a magnitude word from the next line', () => {
+    expect(figuresIn('Fees were $5\nmillion-dollar months are rare.')).toEqual([5]);
+  });
+
+  it('reads a percentage written without its leading zero', () => {
+    expect(figuresIn('Fees were .5% of sales.')).toEqual([0.5]);
+  });
+
+  it('reads a percentage with a thousands separator as one figure', () => {
+    expect(figuresIn('Up 1,200% on last year.')).toEqual([1200]);
+  });
+
+  it('skips a dollar sign with no digits after it', () => {
+    const report = validateSummary('Prices in $, not %, and $12 at the door.', []);
+
+    expect(report.numbersChecked).toBe(1);
+    expect(report.unmatchedNumbers.map((u) => u.value)).toEqual([12]);
   });
 
   it('accepts rounded values within the default 2% tolerance', () => {
