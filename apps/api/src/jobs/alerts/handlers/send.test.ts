@@ -247,9 +247,26 @@ describe('handleSendJob: cite-ref hallucination guard', () => {
     await handleSendJob({ id: 'send-15', data: baseJobData } as never);
 
     expect(logger.warn).toHaveBeenCalledWith(
-      { orgId: 42, datasetId: 100, invalidRefs: ['ghost', 'phantom'], promptVersion: 'v1-alert' },
+      { orgId: 42, datasetId: 100, invalidRefCount: 2, promptVersion: 'v1-alert' },
       'AI summary referenced unknown stat instance IDs, stripped before cache',
     );
+  });
+
+  // A hallucinated instance id is model output in the id's own shape, so its
+  // category segment carries whatever label the model reached for.
+  it('logs the count of stripped citations, not the ids the model wrote', async () => {
+    mockGenerateInterpretation.mockResolvedValueOnce(
+      'Runway fell to 2.0 months <cite id="100:runway:Halvorsen Dental:0"/>. Worth a look.',
+    );
+    const { logger } = await import('../../../lib/logger.js');
+
+    await handleSendJob({ id: 'send-16', data: baseJobData } as never);
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ invalidRefCount: 1 }),
+      'AI summary referenced unknown stat instance IDs, stripped before cache',
+    );
+    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('Halvorsen');
   });
 });
 

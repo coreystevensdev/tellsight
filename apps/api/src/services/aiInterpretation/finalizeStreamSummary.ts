@@ -95,7 +95,7 @@ export async function finalizeStreamSummary({
         datasetId,
         status: validationReport.status,
         numbersChecked: validationReport.numbersChecked,
-        unmatched: validationReport.unmatchedNumbers,
+        unmatchedCount: validationReport.unmatchedNumbers.length,
         promptVersion,
       },
       'AI summary validation flagged unmatched numbers',

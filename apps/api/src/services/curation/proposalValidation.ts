@@ -26,7 +26,10 @@ export function validateProposalCandidate(
 ): AgentProposal | null {
   const result = agentProposalSchema.safeParse(candidate);
   if (!result.success) {
-    logger.warn({ errors: result.error.flatten() }, 'agent proposal failed schema validation');
+    logger.warn(
+      { issues: result.error.issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code })) },
+      'agent proposal failed schema validation',
+    );
     return null;
   }
 
@@ -37,11 +40,15 @@ export function validateProposalCandidate(
   const outOfScope = trimmedEvidence.filter((id) => !statsById.has(id));
   if (outOfScope.length > 0) {
     logger.info(
-      { outOfScope, title: result.data.title },
+      { kind: result.data.kind, outOfScopeCount: outOfScope.length },
       'agent proposal dropped: evidence cites out-of-scope stat IDs',
     );
     return null;
   }
+
+  // An instance id embeds the stat's category, which is the tenant's own label
+  // (a customer, a product line), so logs carry the stat type instead.
+  const evidenceTypes = trimmedEvidence.map((id) => statsById.get(id)!.statType);
 
   // The scope check above proves the proposal cited real stats. It says nothing
   // about whether the numbers in the prose came from them, which is the failure
@@ -66,10 +73,10 @@ export function validateProposalCandidate(
   if (figures.unmatchedNumbers.length > 0) {
     logger.info(
       {
-        title: result.data.title,
-        evidence: trimmedEvidence,
+        kind: result.data.kind,
+        evidenceTypes,
         numbersChecked: figures.numbersChecked,
-        unmatched: figures.unmatchedNumbers,
+        unmatchedCount: figures.unmatchedNumbers.length,
       },
       'agent proposal dropped: figures not derivable from the computed stats',
     );
@@ -95,7 +102,7 @@ export function validateProposalCandidate(
       // 0 declared contradictions in 67 calls (DW-263). Nothing downstream reads
       // `movement` either, so clearing it costs nothing a reader would notice.
       logger.info(
-        { title: result.data.title, movement, evidence: trimmedEvidence },
+        { kind: result.data.kind, movement, evidenceTypes },
         'agent proposal movement cleared: cited stats declare no direction',
       );
       return { ...result.data, evidence: trimmedEvidence, movement: undefined };
@@ -103,10 +110,10 @@ export function validateProposalCandidate(
     if (directions.length === 1 && directions[0] !== movement) {
       logger.info(
         {
-          title: result.data.title,
+          kind: result.data.kind,
           movement,
           statDirection: directions[0],
-          evidence: trimmedEvidence,
+          evidenceTypes,
         },
         'agent proposal dropped: stated movement contradicts the cited stat',
       );
