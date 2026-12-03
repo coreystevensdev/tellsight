@@ -107,17 +107,22 @@ vi.mock('./FilterBar', () => ({
   computeDateRange: () => null,
 }));
 
+let lastRefreshComplete: (() => void) | undefined;
 vi.mock('./AiSummaryCard', () => ({
-  AiSummaryCard: ({ datasetId, cachedContent, cachedStaleAt, className }: { datasetId: number | null; cachedContent?: string; cachedStaleAt?: string | null; className?: string }) => (
-    <div
-      data-testid="ai-summary-card"
-      data-dataset-id={datasetId}
-      data-cached-stale-at={cachedStaleAt ?? ''}
-      className={className}
-    >
-      {cachedContent ?? 'AI Summary'}
-    </div>
-  ),
+  AiSummaryCard: ({ datasetId, cachedContent, cachedStaleAt, uncopiedShareLink, onRefreshComplete, className }: { datasetId: number | null; cachedContent?: string; cachedStaleAt?: string | null; uncopiedShareLink?: string | null; onRefreshComplete?: () => void; className?: string }) => {
+    lastRefreshComplete = onRefreshComplete;
+    return (
+      <div
+        data-testid="ai-summary-card"
+        data-dataset-id={datasetId}
+        data-cached-stale-at={cachedStaleAt ?? ''}
+        data-uncopied-share-link={uncopiedShareLink ?? ''}
+        className={className}
+      >
+        {cachedContent ?? 'AI Summary'}
+      </div>
+    );
+  },
 }));
 
 vi.mock('./AiSummaryErrorBoundary', () => ({
@@ -131,7 +136,9 @@ vi.mock('./TransparencyPanel', () => ({
 }));
 
 vi.mock('./ShareMenu', () => ({
-  ShareFab: () => <div data-testid="share-fab" />,
+  ShareFab: ({ uncopiedLink }: { uncopiedLink?: string | null }) => (
+    <div data-testid="share-fab" data-uncopied-link={uncopiedLink ?? ''} />
+  ),
 }));
 
 vi.mock('@/lib/hooks/useShareInsight', () => ({
@@ -169,11 +176,17 @@ vi.mock('sonner', () => ({
   Toaster: () => null,
 }));
 
+const idleShareLink = { status: 'idle', shareUrl: null as string | null, clipboardFailed: false };
+let mockShareLink = idleShareLink;
+// One instance for the file: the sharing hook resets whenever this changes identity.
+const mockForgetLink = vi.fn();
 vi.mock('@/lib/hooks/useCreateShareLink', () => ({
   useCreateShareLink: () => ({
-    status: 'idle',
-    clipboardFailed: false,
+    ...mockShareLink,
+    errorMsg: null,
     createLink: vi.fn(),
+    retryClipboard: vi.fn(),
+    forgetLink: mockForgetLink,
   }),
 }));
 
@@ -245,6 +258,7 @@ afterEach(() => {
   shouldThrow = false;
   mockIsMobile = false;
   mockTier = 'free';
+  mockShareLink = idleShareLink;
   mockSearchParams = new URLSearchParams();
   mockSwrReturn = { data: undefined as unknown, isLoading: false, mutate: mockMutate };
   mockSwrByKey = {};
@@ -294,6 +308,32 @@ describe('DashboardShell', () => {
     const card = screen.getByTestId('ai-summary-card');
     expect(card).toHaveTextContent('Acme Corp had a strong month.');
     expect(card).toHaveAttribute('data-cached-stale-at', '2026-11-26T00:00:00.000Z');
+  });
+
+  it('hands a link the clipboard refused to both share surfaces', () => {
+    const shareUrl = 'https://tellsight.example/share/k3y';
+    mockShareLink = { status: 'done', shareUrl, clipboardFailed: true };
+
+    render(<DashboardShell initialData={fullData} />);
+
+    expect(screen.getByTestId('ai-summary-card')).toHaveAttribute(
+      'data-uncopied-share-link',
+      shareUrl,
+    );
+    expect(screen.getByTestId('share-fab')).toHaveAttribute('data-uncopied-link', shareUrl);
+  });
+
+  it('offers no link to copy by hand once the clipboard took it', () => {
+    mockShareLink = {
+      status: 'done',
+      shareUrl: 'https://tellsight.example/share/k3y',
+      clipboardFailed: false,
+    };
+
+    render(<DashboardShell initialData={fullData} />);
+
+    expect(screen.getByTestId('ai-summary-card')).toHaveAttribute('data-uncopied-share-link', '');
+    expect(screen.getByTestId('share-fab')).toHaveAttribute('data-uncopied-link', '');
   });
 
   it('passes demoState to DemoModeBanner', () => {
@@ -400,6 +440,39 @@ describe('DashboardShell', () => {
 
     const card = screen.getByTestId('ai-summary-card');
     expect(card).toHaveAttribute('data-cached-stale-at', '');
+  });
+
+  // A share link snapshots one summary, so the sharing hook has to see which one is showing.
+  it.each([
+    ['goes stale', { cachedStaleAt: '2026-12-03T00:00:00.000Z' }],
+    ['changes', { cachedSummary: 'Acme Corp had a quiet month.' }],
+  ])('forgets an uncopied share link when the summary %s', (_, change) => {
+    const props = {
+      initialData: fullData,
+      cachedSummary: 'Acme Corp had a strong month.',
+      cachedStaleAt: null,
+    };
+    const { rerender } = render(<DashboardShell {...props} />);
+    mockForgetLink.mockClear();
+
+    rerender(<DashboardShell {...props} {...change} />);
+
+    expect(mockForgetLink).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets an uncopied share link when a refresh finishes, though no prop changed', () => {
+    render(
+      <DashboardShell
+        initialData={fullData}
+        cachedSummary="Acme Corp had a strong month."
+        cachedStaleAt="2026-12-03T00:00:00.000Z"
+      />,
+    );
+    mockForgetLink.mockClear();
+
+    lastRefreshComplete?.();
+
+    expect(mockForgetLink).toHaveBeenCalledTimes(1);
   });
 
   it('renders AiSummaryCard with datasetId', () => {

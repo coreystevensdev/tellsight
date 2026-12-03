@@ -34,13 +34,15 @@ interface AiSummaryCardProps {
   transparencyOpen?: boolean;
   onMetadataReady?: (metadata: TransparencyMetadata | null) => void;
   onStreamComplete?: () => void;
+  // Only a Refresh click's stream fires this. A cache hit ends on 'done' too and saves nothing.
+  onRefreshComplete?: () => void;
   onShare?: () => Promise<void>;
   onShareDownload?: () => void;
   onShareCopy?: () => Promise<void>;
   shareState?: ShareStatus;
-  onShareCopyLink?: () => Promise<void>;
+  onShareCopyLink?: () => Promise<boolean>;
   shareLinkStatus?: LinkStatus;
-  shareLinkClipboardFailed?: boolean;
+  uncopiedShareLink?: string | null;
   onExportPdf?: () => Promise<void>;
   pdfStatus?: 'idle' | 'generating' | 'done' | 'error';
   cashHistory?: CashBalancePoint[];
@@ -68,13 +70,14 @@ export function AiSummaryCard({
   transparencyOpen,
   onMetadataReady,
   onStreamComplete,
+  onRefreshComplete,
   onShare,
   onShareDownload,
   onShareCopy,
   shareState,
   onShareCopyLink,
   shareLinkStatus,
-  shareLinkClipboardFailed,
+  uncopiedShareLink,
   onExportPdf,
   pdfStatus,
   cashHistory,
@@ -137,6 +140,10 @@ export function AiSummaryCard({
   useEffect(() => {
     if (status === 'done' || status === 'timeout') onStreamComplete?.();
   }, [status, onStreamComplete]);
+
+  useEffect(() => {
+    if (refreshing && (status === 'done' || status === 'timeout')) onRefreshComplete?.();
+  }, [refreshing, status, onRefreshComplete]);
   const retryPending = status === 'connecting' && text === '';
 
   const router = useRouter();
@@ -160,7 +167,7 @@ export function AiSummaryCard({
       shareState={shareState}
       onShareCopyLink={onShareCopyLink}
       shareLinkStatus={shareLinkStatus}
-      shareLinkClipboardFailed={shareLinkClipboardFailed}
+      uncopiedShareLink={uncopiedShareLink}
       onExportPdf={onExportPdf}
       pdfStatus={pdfStatus}
     />

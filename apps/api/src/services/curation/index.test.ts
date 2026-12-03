@@ -357,8 +357,9 @@ describe('runFullPipeline', () => {
   });
 
   // AC: "given an approved correction, when runFullPipeline runs for that org,
-  // then the matching stat is excluded from the real generation output" --
-  // not a direct unit-level scoreInsights call, the actual dashboard/digest path.
+  // then the matching stat is excluded from the real generation output",
+  // through runCurationPipeline, which the dashboard stream and the digest
+  // also call, rather than a direct unit-level scoreInsights call.
   it('excludes an approved Tier 2 correction from the real runFullPipeline generation output', async () => {
     vi.mocked(aiSummariesQueries.getCachedSummary).mockResolvedValue(undefined as never);
     vi.mocked(dataRowsQueries.getRowsByDataset).mockResolvedValue(trendFixtureRows as never);
@@ -386,9 +387,9 @@ describe('runFullPipeline', () => {
   });
 
   // AC: "given the expiry scenario, when the sweep flips the row, the
-  // suppressed stat reappears on the next request" -- exercised here at the
-  // runFullPipeline level, not just against getActiveCorrectionStatIds
-  // directly, since that's the path a real user's next dashboard load hits.
+  // suppressed stat reappears on the next request", exercised through
+  // runCurationPipeline's own lookup, which a real user's next dashboard
+  // load also goes through, not just against getActiveCorrectionStatIds.
   it('a stat suppressed by a Tier 2 correction reappears once the correction has expired', async () => {
     vi.mocked(aiSummariesQueries.getCachedSummary).mockResolvedValue(undefined as never);
     vi.mocked(dataRowsQueries.getRowsByDataset).mockResolvedValue(trendFixtureRows as never);

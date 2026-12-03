@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, FileText, Link2, Loader2 } from 'lucide-react';
 
 export type ShareStatus = 'idle' | 'generating' | 'done' | 'error';
-export type LinkStatus = 'idle' | 'creating' | 'done' | 'error';
+export type LinkStatus = 'idle' | 'creating' | 'done' | 'no_summary' | 'error';
 export type PdfStatus = 'idle' | 'generating' | 'done' | 'error';
 
 export interface ShareOptionsProps {
@@ -12,9 +12,11 @@ export interface ShareOptionsProps {
   onGenerate: () => Promise<void>;
   onDownload: () => void;
   onCopy: () => Promise<void>;
-  onCopyLink?: () => Promise<void>;
+  // Resolves true only once the link is on the clipboard.
+  onCopyLink?: () => Promise<boolean>;
   linkStatus?: LinkStatus;
-  linkClipboardFailed?: boolean;
+  // Set only when the link was created and the clipboard refused it.
+  uncopiedLink?: string | null;
   onExportPdf?: () => Promise<void>;
   pdfStatus?: PdfStatus;
 }
@@ -30,7 +32,7 @@ export function ShareOptions({
   onGenerate,
   onCopyLink,
   linkStatus = 'idle',
-  linkClipboardFailed = false,
+  uncopiedLink = null,
   onExportPdf,
   pdfStatus = 'idle',
 }: ShareOptionsProps) {
@@ -38,6 +40,12 @@ export function ShareOptions({
   const isLinking = linkStatus === 'creating';
   const [feedback, setFeedback] = useState<ActionFeedback>('idle');
   const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const linkField = useRef<HTMLInputElement>(null);
+
+  // The clipboard refused the link, so the reader copies it by hand from here.
+  useEffect(() => {
+    linkField.current?.focus();
+  }, [uncopiedLink]);
 
   const showFeedback = useCallback((type: ActionFeedback) => {
     clearTimeout(feedbackTimer.current);
@@ -61,8 +69,7 @@ export function ShareOptions({
 
   const copyLink = useCallback(async () => {
     if (!onCopyLink) return;
-    await onCopyLink();
-    showFeedback('linked');
+    if (await onCopyLink()) showFeedback('linked');
   }, [onCopyLink, showFeedback]);
 
   const exportPdf = useCallback(async () => {
@@ -125,10 +132,32 @@ export function ShareOptions({
           Failed to create link. Try again.
         </p>
       )}
-      {linkClipboardFailed && (
+      {linkStatus === 'no_summary' && (
         <p className="px-3 py-2 text-xs text-warning" role="status" aria-live="polite">
-          Link created but clipboard unavailable, copy from the URL bar.
+          A link needs a saved, up-to-date summary. This one is still saving, was never saved, or is
+          out of date.
         </p>
+      )}
+      {uncopiedLink && (
+        <div className="flex flex-col gap-1.5 px-3 py-2">
+          <p className="text-xs text-warning" role="status" aria-live="polite">
+            Link created but clipboard unavailable, copy it from here.
+          </p>
+          <input
+            ref={linkField}
+            type="text"
+            readOnly
+            value={uncopiedLink}
+            aria-label="Share link"
+            onFocus={(e) => {
+              const field = e.currentTarget;
+              field.select();
+              // select() alone selects nothing on iOS Safari.
+              field.setSelectionRange(0, field.value.length);
+            }}
+            className="w-full rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
       )}
       {feedback !== 'idle' && (
         <p

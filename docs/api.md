@@ -284,8 +284,10 @@ Postgres, so the route check is the outer of two layers rather than the only one
 curl -s -b jar.txt localhost:3001/ai-summaries/5/latest
 ```
 
-Reads the cache only. A dataset that has never been summarised returns 404
-rather than triggering generation, so this is safe to poll:
+Reads the cache only. A dataset with no stored summary returns 404 rather than
+triggering generation, so this is safe to poll. That includes a dataset whose
+only generations were free-tier previews or summaries the validator marked
+suspicious, since neither is stored:
 
 ```json
 {"error":{"code":"NOT_FOUND","message":"No summary exists for this dataset yet"}}
@@ -331,6 +333,28 @@ That is a 400. A well-formed token that matches nothing is a 404:
 The two are distinguishable, and that is fine: the format check tells an attacker
 only that tokens are 64 hex characters, which is already obvious from any real
 link, while saving a database round trip on garbage input.
+
+Creating a link copies the dataset's cached summary into it:
+
+```bash
+curl -s -b jar.txt localhost:3001/shares \
+  -H 'Content-Type: application/json' \
+  -d '{"datasetId":5}'
+```
+
+That is a 201 carrying the share's `id`, its `url`, the raw `token` and
+`expiresAt`. A dataset with no current cached summary gets a 409 instead. That
+includes a summary the dashboard is still showing: an upload, a sync or a stat
+correction has since marked it stale, the validator marked it suspicious and it
+was never stored, or it has not been stored yet. The stream sends `done` before
+it writes the cache, so a link requested as soon as a summary finishes can get
+there first, and that is the one 409 a retry fixes:
+
+```json
+{"error":{"code":"SUMMARY_NOT_CACHED","message":"Generate an AI summary first, no cached summary exists for this dataset"}}
+```
+
+The dashboard keys its message on the code, not the text.
 
 ## Analytics
 
