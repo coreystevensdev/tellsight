@@ -35,11 +35,11 @@ export function useDashboardSharing(
   }, [datasetId, summary, summaryStaleAt, forgetLink]);
 
   const copyLink = useCallback(async () => {
-    // The share row exists already, so a second click copies it rather than making another.
-    if (uncopiedLink) return retryClipboard(uncopiedLink);
+    // Each POST makes another share row, so later clicks copy the link that exists.
+    if (shareUrl) return retryClipboard(shareUrl);
     if (datasetId == null) return false;
     return createLink(datasetId);
-  }, [uncopiedLink, datasetId, createLink, retryClipboard]);
+  }, [shareUrl, datasetId, createLink, retryClipboard]);
 
   return {
     shareStatus,

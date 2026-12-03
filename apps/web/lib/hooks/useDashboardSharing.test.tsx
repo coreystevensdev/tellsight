@@ -99,6 +99,19 @@ describe('useDashboardSharing, copy link', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('copies the same link again on a click after a successful copy', async () => {
+    render(<Harness {...DASHBOARD} />);
+    await clickCopyLink();
+    expect(screen.getByText('Link copied!')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenLastCalledWith(LINK);
+    await act(async () => {});
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['the dataset changes', { datasetId: 6 }],
     ['the summary changes', { summary: 'Revenue fell 3%.' }],
