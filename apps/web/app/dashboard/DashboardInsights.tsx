@@ -87,13 +87,15 @@ export function DashboardInsights({
       transparencyOpen={transparencyOpen}
       onMetadataReady={receiveMetadata}
       onStreamComplete={onStreamComplete}
+      // Refresh streams in place, so the server props the sharing hook watches never change.
+      onRefreshComplete={sharing.forgetLink}
       onShare={sharing.generatePng}
       onShareDownload={sharing.downloadPng}
       onShareCopy={sharing.copyToClipboard}
       shareState={sharing.shareStatus}
       onShareCopyLink={sharing.copyLink}
       shareLinkStatus={sharing.linkStatus}
-      shareLinkClipboardFailed={sharing.linkClipboardFailed}
+      uncopiedShareLink={sharing.uncopiedLink}
       onExportPdf={sharing.exportPdf}
       pdfStatus={sharing.pdfStatus}
       cashHistory={cashHistory}

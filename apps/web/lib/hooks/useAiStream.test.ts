@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { stripAllDisplayTags } from 'shared/constants';
 import { streamReducer, stripStatTags, stripCiteTags, stripDisplayTags, useAiStream, type StreamState } from './useAiStream';
 import { attemptRefresh } from '@/lib/api-client';
 
@@ -331,6 +332,21 @@ describe('stripDisplayTags', () => {
 
     state = streamReducer(state, { type: 'TEXT', delta: 'al:_:overall"/> this quarter' });
     expect(state.text).toBe('revenue up 12%  this quarter');
+  });
+
+  // The validator checks stripAllDisplayTags' text, so the dashboard may show less, never more.
+  it('shows a prefix of what the share page prints', () => {
+    const raws = [
+      'runway <stat id="runway"/> is 3 months <cite id="1:runway:_:_"/> tight',
+      'grew <cite id="1:total:_:overall">12%</cite> this quarter',
+      'Revenue rose 12% in March. <cite id="x\nProfit hit $9.9M and margins doubled to 41%.',
+      'Revenue rose 12%. <stat Profit hit $9.9M.',
+      'grew 12%</cit',
+    ];
+    for (const raw of raws) {
+      const shown = stripDisplayTags(raw);
+      expect(stripAllDisplayTags(raw).slice(0, shown.length)).toBe(shown);
+    }
   });
 });
 
