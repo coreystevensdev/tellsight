@@ -3,7 +3,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 
 import { dbAdmin } from '../../lib/db.js';
 import { orgs, subscriptions } from '../schema.js';
-import { updateSubscriptionStatus, getActiveTier } from './subscriptions.js';
+import { updateSubscriptionStatus, getActiveTier, upsertSubscription } from './subscriptions.js';
 
 // Stripe redelivers webhooks. updateSubscriptionStatus is what makes a replay a
 // no-op: it returns the number of rows it changed, and the webhook handler reads
@@ -39,6 +39,76 @@ async function seedSubscription(label: string, status: string): Promise<string> 
 
   return stripeSubscriptionId;
 }
+
+async function seedOrgOnly(label: string): Promise<number> {
+  const [org] = await dbAdmin
+    .insert(orgs)
+    .values({
+      name: label,
+      slug: `sub-upsert-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    })
+    .returning({ id: orgs.id });
+  createdOrgs.push(org!.id);
+  return org!.id;
+}
+
+function upsertParams(orgId: number, over: { status?: string; currentPeriodEnd?: Date | null } = {}) {
+  return {
+    orgId,
+    stripeCustomerId: `cus_upsert_${orgId}`,
+    stripeSubscriptionId: `sub_upsert_${orgId}`,
+    status: 'active',
+    plan: 'pro',
+    currentPeriodEnd: null as Date | null,
+    ...over,
+  };
+}
+
+// upsertSubscription's setWhere is the other half of the replay story. It skips
+// the write when the row already says exactly this, so returning() comes back
+// empty and the caller can tell a real upgrade from a redelivered webhook. The
+// five clauses are IS DISTINCT FROM rather than <>, and that is the part no
+// mocked test reaches: `<>` against a NULL evaluates NULL rather than true, the
+// write would be skipped, and a checkout that completed before Stripe sent a
+// period end would never get one.
+describe('upsertSubscription against real Postgres', () => {
+  it('writes on the first delivery and nothing on an identical redelivery', async () => {
+    const orgId = await seedOrgOnly('replay');
+
+    expect(await upsertSubscription(upsertParams(orgId), dbAdmin)).not.toBeNull();
+    expect(await upsertSubscription(upsertParams(orgId), dbAdmin)).toBeNull();
+  });
+
+  it('writes again when the status actually moves', async () => {
+    const orgId = await seedOrgOnly('moves');
+    await upsertSubscription(upsertParams(orgId), dbAdmin);
+
+    const changed = await upsertSubscription(upsertParams(orgId, { status: 'past_due' }), dbAdmin);
+    expect(changed?.status).toBe('past_due');
+  });
+
+  it('treats a period end arriving after a null one as a change', async () => {
+    const orgId = await seedOrgOnly('period');
+    await upsertSubscription(upsertParams(orgId, { currentPeriodEnd: null }), dbAdmin);
+
+    const end = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const populated = await upsertSubscription(upsertParams(orgId, { currentPeriodEnd: end }), dbAdmin);
+
+    expect(populated).not.toBeNull();
+    expect(populated!.currentPeriodEnd?.getTime()).toBe(end.getTime());
+  });
+
+  it('treats a period end being cleared as a change too', async () => {
+    const orgId = await seedOrgOnly('cleared');
+    const end = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await upsertSubscription(upsertParams(orgId, { currentPeriodEnd: end }), dbAdmin);
+
+    const cleared = await upsertSubscription(upsertParams(orgId, { currentPeriodEnd: null }), dbAdmin);
+
+    expect(cleared).not.toBeNull();
+    expect(cleared!.currentPeriodEnd).toBeNull();
+  });
+});
 
 describe('updateSubscriptionStatus against real Postgres', () => {
   it('reports one row changed, then zero when the same event is redelivered', async () => {
