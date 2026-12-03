@@ -7,6 +7,7 @@ import {
   createCorrection,
   expireCorrections,
   findById,
+  getPendingCorrections,
   resolveCorrection,
 } from './statCorrections.js';
 
@@ -215,5 +216,77 @@ describe('expireCorrections', () => {
 
     expect(expired.map((e) => e.id)).not.toContain(created.id);
     expect((await findById(created.id, seed.orgId, dbAdmin))?.status).toBe('approved');
+  });
+});
+
+
+// The review queue. Two innerJoins, and an inner join drops any row whose join
+// target is missing, so the question is whether a correction can outlive its
+// dataset and vanish from the queue instead of surfacing for review.
+//
+// It cannot, and the reason is the schema rather than the query. Checked against
+// the live catalogue: org_id and dataset_id are both NOT NULL, so no row can
+// carry a key that fails to match, and both foreign keys are ON DELETE CASCADE
+// (confdeltype 'c'), so deleting either parent takes the correction with it.
+// There is no orphan state for the join to hide.
+//
+// Worth a test anyway, because that safety is a property of two FK declarations
+// and nothing says so. Making either key nullable with ON DELETE SET NULL would
+// create exactly the stranded-request case this rules out, and the last case
+// below is what would catch it.
+describe('getPendingCorrections', () => {
+  // Unscoped by org on purpose, since it backs an admin view, so every
+  // assertion here filters to its own rows rather than counting the table.
+  const mine = async (ids: number[]) =>
+    (await getPendingCorrections(dbAdmin)).filter((row) => ids.includes(row.id));
+
+  it('returns a pending request with its org and dataset names joined on', async () => {
+    const seed = await seedOrg('queue');
+    const created = await createCorrection(input(seed, 'stat:queue'), dbAdmin);
+
+    const [row] = await mine([created.id]);
+
+    expect(row).toBeDefined();
+    expect(row!.orgName).toBe('queue');
+    expect(row!.datasetName).toBe('queue data');
+    expect(row!.statInstanceId).toBe('stat:queue');
+    expect(row!.note).toBe('note for stat:queue');
+  });
+
+  it('shows nothing that has already been reviewed', async () => {
+    const seed = await seedOrg('reviewed');
+    const approved = await createCorrection(input(seed, 'stat:a'), dbAdmin);
+    const rejected = await createCorrection(input(seed, 'stat:r'), dbAdmin);
+    const pending = await createCorrection(input(seed, 'stat:p'), dbAdmin);
+
+    await resolveCorrection(
+      approved.id,
+      seed.orgId,
+      seed.userId,
+      { status: 'approved', expiresAt: new Date(Date.now() + 1000) },
+      dbAdmin,
+    );
+    await resolveCorrection(rejected.id, seed.orgId, seed.userId, { status: 'rejected' }, dbAdmin);
+
+    const queued = await mine([approved.id, rejected.id, pending.id]);
+    expect(queued.map((r) => r.id)).toEqual([pending.id]);
+  });
+
+  // The case that would catch a stranded request. With the cascade, deleting the
+  // dataset deletes the correction, so nothing is left for the join to drop.
+  // Were dataset_id made nullable with ON DELETE SET NULL, the row would survive
+  // with a null key, the innerJoin would skip it, and a request nobody can see
+  // would sit unreviewable forever.
+  it('cannot strand a request whose dataset was deleted', async () => {
+    const seed = await seedOrg('deleted-dataset');
+    const created = await createCorrection(input(seed, 'stat:gone'), dbAdmin);
+    expect(await mine([created.id])).toHaveLength(1);
+
+    await dbAdmin.delete(datasets).where(eq(datasets.id, seed.datasetId));
+
+    // Gone from the queue because it is gone from the table, not because the
+    // join hid it. That difference is the whole point of the case.
+    expect(await mine([created.id])).toHaveLength(0);
+    expect(await findById(created.id, seed.orgId, dbAdmin)).toBeNull();
   });
 });
