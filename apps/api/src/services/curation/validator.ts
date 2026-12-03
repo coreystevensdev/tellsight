@@ -33,12 +33,22 @@ export interface ValidateOptions {
   referenceText?: string;
 }
 
-// suffix negative-lookahead prevents "b" in "but" being read as a billion-suffix
-const CURRENCY_RE = /\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmMbB])(?![a-zA-Z]))?/g;
+// A magnitude counts only where its word ends, so "$5 but" and "$5 months" stay $5.
+const CURRENCY_RE = /\$\s*([\d,]+(?:\.\d+)?|\.\d+)(?:\s*(thousand|million|billion|bn|mm|mn|k|m|b)(?![a-z]))?/gi;
 const PERCENT_RE = /(\d+(?:\.\d+)?)\s*%/g;
 // The low end of "3-9%", which PERCENT_RE misses because only the high end has the sign.
 const RANGE_LOW_RE = /(\d+(?:\.\d+)?)\s*-\s*(?=\d+(?:\.\d+)?\s*%)/g;
-const SUFFIX_MULT: Record<string, number> = { k: 1e3, K: 1e3, m: 1e6, M: 1e6, b: 1e9, B: 1e9 };
+const SUFFIX_MULT: Record<string, number> = {
+  k: 1e3,
+  thousand: 1e3,
+  m: 1e6,
+  mm: 1e6,
+  mn: 1e6,
+  million: 1e6,
+  b: 1e9,
+  bn: 1e9,
+  billion: 1e9,
+};
 
 // Half the prompt's rounding unit, which is more than 2% of anything under $25 or 2.5%.
 const HALF_PRINTED_UNIT = { currency: 0.5, percent: 0.05 } as const;
@@ -51,7 +61,7 @@ interface AllowedSets {
 function parseCurrency(match: RegExpMatchArray): number {
   const base = parseFloat(match[1]!.replace(/,/g, ''));
   const suffix = match[2];
-  return suffix ? base * SUFFIX_MULT[suffix]! : base;
+  return suffix ? base * SUFFIX_MULT[suffix.toLowerCase()]! : base;
 }
 
 function classifyStatNumbers(stat: ComputedStat, sets: AllowedSets): void {

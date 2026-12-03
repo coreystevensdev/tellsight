@@ -122,6 +122,28 @@ describe('validateSummary', () => {
     expect(report.status).toBe('clean');
   });
 
+  it('accepts a total the summary writes out in millions', () => {
+    const report = validateSummary('Revenue reached $2.4 million this year.', [totalStat(2400000)]);
+
+    expect(report.unmatchedNumbers).toEqual([]);
+  });
+
+  it('reads every magnitude word and abbreviation as the number it names', () => {
+    const summary = 'Costs ran $2.4 million, $1.2bn, $3MM, $5mn, $7 thousand, $2 Billion and $.5M.';
+
+    const values = validateSummary(summary, []).unmatchedNumbers.map((u) => u.value);
+
+    expect(values).toEqual([2.4e6, 1.2e9, 3e6, 5e6, 7e3, 2e9, 5e5]);
+  });
+
+  it('leaves the amount alone when the next word only starts like a magnitude', () => {
+    const summary = 'It cost $5 but saved $5 more over $5 months.';
+
+    const values = validateSummary(summary, []).unmatchedNumbers.map((u) => u.value);
+
+    expect(values).toEqual([5, 5, 5]);
+  });
+
   it('accepts rounded values within the default 2% tolerance', () => {
     // stat is 62,987 but LLM rounds to 63,000, diff is 0.02%, well under tolerance
     const stats = [totalStat(62987)];
