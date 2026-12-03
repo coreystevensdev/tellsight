@@ -265,6 +265,27 @@ describe('validateSummary', () => {
     expect(figuresIn('Up 1,200% on last year.')).toEqual([1200]);
   });
 
+  it('does not start a number at the last dot of an ellipsis', () => {
+    expect(figuresIn('It rose...5% overall.')).toEqual([5]);
+  });
+
+  it('leaves M&A out of the amount before it', () => {
+    expect(figuresIn('A $5 M&A deal, and a $5M&A one.')).toEqual([5, 5]);
+  });
+
+  it('reads digits a misplaced comma splits as one number', () => {
+    expect(figuresIn('It came to $1,2345.')).toEqual([12345]);
+  });
+
+  it('gives a bare amount before "to" the magnitude after it, as its own figure', () => {
+    expect(figuresIn('Somewhere in the $22 to $23k range.')).toEqual([22000, 23000]);
+    expect(figuresIn('Revenue grew from $1.1 to $1.4 million.')).toEqual([1.1e6, 1.4e6]);
+  });
+
+  it('keeps the bare amount before "to" when the magnitude would carry it past the other end', () => {
+    expect(figuresIn('Anywhere from $500 to $1k.')).toEqual([500, 1000]);
+  });
+
   it('skips a dollar sign with no digits after it', () => {
     const report = validateSummary('Prices in $, not %, and $12 at the door.', []);
 
@@ -815,6 +836,26 @@ describe('validateSummary, ranges', () => {
 
   it('reports figures in the order the summary wrote them', () => {
     expect(figuresIn('Fees were $5 and then $18-20k.')).toEqual([5, 18000]);
+  });
+
+  it('reads a dollar figure, a spaced dash and a share as two figures', () => {
+    const summary =
+      'Catering brought in $74,000 - 61% of everything you sold this year. Fixed costs come to $9,300 - 52% of what comes in each month. March closed at $17,600 - 12% below February.';
+
+    const report = validateSummary(summary, [totalStat(74000), totalStat(9300), totalStat(17600)]);
+
+    expect(report.numbersChecked).toBe(6);
+    expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual(['61%', '52%', '12%']);
+    expect(report.status).toBe('suspicious');
+  });
+
+  it.each([
+    ['Margin is 9% - 2% lower than last year.', ['9%', '2%']],
+    ['Payroll ran $7,200 - $1,200 over plan.', ['$7,200', '$1,200']],
+    ['Fees ran $5-10%.', ['$5', '10%']],
+    ['In 2024-25% of sales came from coffee.', ['25%']],
+  ])('reads %s as separate figures', (summary, raws) => {
+    expect(validateSummary(summary, []).unmatchedNumbers.map((u) => u.raw)).toEqual(raws);
   });
 });
 

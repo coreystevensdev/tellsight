@@ -35,11 +35,12 @@ export interface ValidateOptions {
   referenceText?: string;
 }
 
-const AMOUNT = String.raw`\d+(?:,\d{3})*(?:\.\d+)?|\.\d+`;
+// "$1,2345" reads as 12,345 rather than $1,234, and "rose...5%" holds no 0.5%.
+const AMOUNT = String.raw`\d+(?:,\d+)*(?:\.\d+)?|(?<![.\d])\.\d+`;
 // The prompt itself writes "$X/mo" and "$11k/month", so a slash rules out only a spaced letter ("$4,000 m/m").
 const MAGNITUDE = String.raw`[ \t]*(?:thousand|million|billion|bn|mm|mn)|-(?:thousand|million|billion)|[kmb]|[ \t]+[kmb](?!\/)`;
-// A magnitude counts only where its word ends, so "$5 but", "$5 months" and "$40 B2B" stay as written.
-const SCALED = String.raw`(${AMOUNT})(?:(${MAGNITUDE})(?![a-z\d]))?`;
+// A magnitude counts only where its word ends, so "$5 but", "$40 B2B" and "$5 M&A" stay as written.
+const SCALED = String.raw`(${AMOUNT})(?:(${MAGNITUDE})(?![a-z\d&]))?`;
 const DASH = String.raw`[ \t]*[-\u2013][ \t]*`;
 const CURRENCY_RE = new RegExp(String.raw`\$\s*${SCALED}`, 'gi');
 const PERCENT_RE = new RegExp(String.raw`(${AMOUNT})\s*%`, 'g');
@@ -52,6 +53,7 @@ const PERCENT_RANGES = [
   new RegExp(String.raw`(${AMOUNT})(?:\s*%)?${DASH}(${AMOUNT})\s*%`, 'g'),
   new RegExp(String.raw`between[ \t]+(${AMOUNT})(?:\s*%)?[ \t]+and[ \t]+(${AMOUNT})\s*%`, 'gi'),
 ];
+const TO_SCALED = new RegExp(String.raw`^[ \t]+to[ \t]+\$\s*${SCALED}`, 'i');
 const SUFFIX_MULT: Record<string, number> = {
   k: 1e3,
   thousand: 1e3,
@@ -109,6 +111,16 @@ function currencyRange(m: RegExpMatchArray): Claim {
   return { raw: m[0], kind: 'currency', low, high };
 }
 
+// "$22 to $23k" stays two figures, but the first takes the k when that keeps it at or below the second.
+function currencyFigure(text: string, m: RegExpMatchArray): Written {
+  const own = written(m[1]!, m[2]);
+  if (m[2]) return own;
+  const next = text.slice(m.index! + m[0].length).match(TO_SCALED);
+  if (!next?.[2]) return own;
+  const scaled = written(m[1]!, next[2]);
+  return scaled.value <= written(next[1]!, next[2]).value ? scaled : own;
+}
+
 // Ranges first, so neither end of "$18-20k" or "50-60%" is read again as a figure of its own.
 function readClaims(text: string): Claim[] {
   const found: { at: number; end: number; claim: Claim }[] = [];
@@ -117,14 +129,26 @@ function readClaims(text: string): Claim[] {
     const end = at + m[0].length;
     if (found.every((f) => end <= f.at || at >= f.end)) found.push({ at, end, claim });
   };
-  for (const re of CURRENCY_RANGES) for (const m of text.matchAll(re)) add(m, currencyRange(m));
+  // A range runs upward, so "$7,200 - $1,200" and "9% - 2% lower" stay two figures each.
+  const addRange = (m: RegExpMatchArray, claim: Claim) => {
+    if (claim.low.value <= claim.high!.value) add(m, claim);
+  };
+  for (const re of CURRENCY_RANGES) {
+    for (const m of text.matchAll(re)) {
+      // "$74,000 - 61% of sales" is a dollar figure and a share.
+      if (/^\s*%/.test(text.slice(m.index! + m[0].length))) continue;
+      addRange(m, currencyRange(m));
+    }
+  }
   for (const re of PERCENT_RANGES) {
     for (const m of text.matchAll(re)) {
-      add(m, { raw: m[0], kind: 'percent', low: written(m[1]!), high: written(m[2]!) });
+      // "$5-10%" is $5 and 10%.
+      if (/\$\s*$/.test(text.slice(0, m.index))) continue;
+      addRange(m, { raw: m[0], kind: 'percent', low: written(m[1]!), high: written(m[2]!) });
     }
   }
   for (const m of text.matchAll(CURRENCY_RE)) {
-    add(m, { raw: m[0], kind: 'currency', low: written(m[1]!, m[2]) });
+    add(m, { raw: m[0], kind: 'currency', low: currencyFigure(text, m) });
   }
   for (const m of text.matchAll(PERCENT_RE)) {
     add(m, { raw: m[0], kind: 'percent', low: written(m[1]!) });
