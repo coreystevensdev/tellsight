@@ -200,6 +200,15 @@ describe('validateProposalCandidate', () => {
     );
     expect(result).not.toBeNull();
   });
+
+  it.each([
+    ['hyphen', '-'],
+    ['en dash', '\u2013'],
+  ])('drops a share invented after a label and a spaced %s', (_, dash) => {
+    const explanation = `Sales grew 15% across the period. Q2 ${dash} 40% of it came from repeat buyers.`;
+
+    expect(validateProposalCandidate(candidate({ explanation }), statsById)).toBeNull();
+  });
 });
 
 // ADR 0003: direction is checked by literal comparison against the token the

@@ -1,16 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
+import { DrizzleQueryError } from 'drizzle-orm';
 
 // One test here stands up a real HTTP server and aborts a real client socket,
 // because res.destroyed and res.writableEnded cannot be observed through a
 // mock. It times out at the 5000ms default under parallel load, which matters
 // now that this job can fail the build rather than being continue-on-error.
 vi.setConfig({ testTimeout: 30_000 });
-import { DrizzleQueryError } from 'drizzle-orm';
 import { FREE_PREVIEW_WORD_LIMIT } from 'shared/constants';
 import type { Response } from 'express';
 import type { StreamResult } from './claudeClient.js';
 import type { StreamOutcome } from './streamHandler.js';
+import { StatType } from '../curation/types.js';
+import type { ComputedStat } from '../curation/types.js';
+import { stripInvalidCiteRefs, validateSummary } from '../curation/validator.js';
 
 vi.mock('../../config.js', () => ({
   env: {
@@ -129,6 +132,7 @@ describe('streamToSSE', () => {
       user: 'test user prompt',
       metadata: defaultMetadata,
       promptedStats: [],
+      referenceText: 'test business context and benchmarks',
     });
     mockValidateSummary.mockReturnValue({
       status: 'clean',
@@ -256,13 +260,14 @@ describe('streamToSSE', () => {
         };
       },
     );
+    // Two figures is warnings to the real validator, and suspicious would skip the cache write.
     mockValidateSummary.mockReturnValue({
-      status: 'suspicious',
+      status: 'warnings',
       numbersChecked: 5,
       allowedValueCount: 12,
       unmatchedNumbers: [
-        { raw: '$87,000', value: 87000, kind: 'currency', context: 'Q3 revenue was $87,000' },
-        { raw: '42%', value: 42, kind: 'percent', context: 'margin hit 42%' },
+        { raw: '$87,000', value: 87000, kind: 'currency' },
+        { raw: '42%', value: 42, kind: 'percent' },
       ],
     });
 
@@ -279,7 +284,7 @@ describe('streamToSSE', () => {
         datasetId: 42,
         tier: 'pro',
         promptVersion: 'v1',
-        status: 'suspicious',
+        status: 'warnings',
         numbersChecked: 5,
         unmatchedCount: 2,
       }),
@@ -373,7 +378,6 @@ describe('streamToSSE', () => {
     const { streamToSSE } = await import('./streamHandler.js');
     await streamToSSE(res, 1, 42, 99, 'pro');
 
-    // analytics event fires with the hallucinated id
     expect(mockTrackEvent).toHaveBeenCalledWith(
       1,
       99,
@@ -381,7 +385,7 @@ describe('streamToSSE', () => {
       expect.objectContaining({
         datasetId: 42,
         tier: 'pro',
-        invalidRefs: ['ghost'],
+        invalidRefCount: 1,
       }),
     );
 
@@ -389,6 +393,36 @@ describe('streamToSSE', () => {
     expect(mockStoreSummary).toHaveBeenCalled();
     const call = mockStoreSummary.mock.calls[0]!;
     expect(call[0]).toMatchObject({ orgId: 1, datasetId: 42, content: 'runway  ok' });
+  });
+
+  it('counts made-up stat ids instead of recording them, since the model can write a name there', async () => {
+    const text = 'Most of it came from Harbor Co <stat id="HarborCo"/> this year.';
+    mockStreamInterpretation.mockImplementationOnce(
+      async (_prompt: string, onText: (d: string) => void) => {
+        onText(text);
+        return { fullText: text, usage: { inputTokens: 100, outputTokens: 20 } };
+      },
+    );
+    mockValidateStatRefs.mockReturnValueOnce({ invalidRefs: ['HarborCo'] });
+
+    const { res } = createMockRes();
+    const { streamToSSE } = await import('./streamHandler.js');
+    await streamToSSE(res, 1, 42, 99, 'pro');
+
+    expect(mockTrackEvent).toHaveBeenCalledWith(1, 99, 'ai.chart_ref_invalid', {
+      datasetId: 42,
+      tier: 'pro',
+      promptVersion: expect.any(String),
+      invalidRefCount: 1,
+      validStatIds: expect.any(Array),
+    });
+    const { logger } = await import('../../lib/logger.js');
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ invalidRefCount: 1 }),
+      'AI summary referenced unknown stat IDs, stripped before cache',
+    );
+    const recorded = JSON.stringify([mockTrackEvent.mock.calls, (logger.warn as Mock).mock.calls]);
+    expect(recorded).not.toContain('HarborCo');
   });
 
   it('strips invalid cite-refs before cache write and emits ai.cite_ref_invalid', async () => {
@@ -430,13 +464,43 @@ describe('streamToSSE', () => {
       expect.objectContaining({
         datasetId: 42,
         tier: 'pro',
-        invalidRefs: ['ghost'],
+        invalidRefCount: 1,
       }),
     );
 
     expect(mockStoreSummary).toHaveBeenCalled();
     const call = mockStoreSummary.mock.calls[0]!;
     expect(call[0]).toMatchObject({ orgId: 1, datasetId: 42, content: 'runway  ok' });
+  });
+
+  it('counts made-up cite ids instead of recording them, since an id can carry a customer name', async () => {
+    const madeUp = '42:Total:Acme Bakery:2026';
+    const text = `Revenue held up <cite id="${madeUp}"/> this year.`;
+    mockStreamInterpretation.mockImplementationOnce(
+      async (_prompt: string, onText: (d: string) => void) => {
+        onText(text);
+        return { fullText: text, usage: { inputTokens: 100, outputTokens: 20 } };
+      },
+    );
+    mockValidateCiteRefs.mockReturnValueOnce({ invalidRefs: [madeUp] });
+
+    const { res } = createMockRes();
+    const { streamToSSE } = await import('./streamHandler.js');
+    await streamToSSE(res, 1, 42, 99, 'pro');
+
+    expect(mockTrackEvent).toHaveBeenCalledWith(1, 99, 'ai.cite_ref_invalid', {
+      datasetId: 42,
+      tier: 'pro',
+      promptVersion: expect.any(String),
+      invalidRefCount: 1,
+    });
+    const { logger } = await import('../../lib/logger.js');
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ invalidRefCount: 1 }),
+      'AI summary referenced unknown stat instance IDs, stripped before cache',
+    );
+    const recorded = JSON.stringify([mockTrackEvent.mock.calls, (logger.warn as Mock).mock.calls]);
+    expect(recorded).not.toContain('Acme Bakery');
   });
 
   it('does not emit the validation event when the validator returns clean', async () => {
@@ -463,6 +527,230 @@ describe('streamToSSE', () => {
     await streamToSSE(res, 1, 1, 99);
 
     expect(mockTrackEvent).not.toHaveBeenCalled();
+  });
+
+  // The model is told to compare against the benchmarks, so the validator must see them too.
+  it('validates against the business context and benchmarks the prompt carried', async () => {
+    mockStreamInterpretation.mockImplementation(
+      async (_prompt: string, onText: (d: string) => void) => {
+        onText('Most restaurants net 3-9%.');
+        return { fullText: 'Most restaurants net 3-9%.', usage: { inputTokens: 100, outputTokens: 20 } };
+      },
+    );
+
+    const { res } = createMockRes();
+    const { streamToSSE } = await import('./streamHandler.js');
+    await streamToSSE(res, 1, 1, 99);
+
+    expect(mockValidateSummary).toHaveBeenCalledWith('Most restaurants net 3-9%.', [], {
+      referenceText: 'test business context and benchmarks',
+    });
+  });
+
+  describe('caching by validation status', () => {
+    function streamOnce(text: string) {
+      mockStreamInterpretation.mockImplementationOnce(
+        async (_prompt: string, onText: (d: string) => void) => {
+          onText(text);
+          return { fullText: text, usage: { inputTokens: 100, outputTokens: 20 } };
+        },
+      );
+    }
+
+    it('does not cache a suspicious summary but still delivers and reports it', async () => {
+      streamOnce('Revenue reached $87,000 on a 42% margin. You need to cut payroll by 19%.');
+      mockValidateSummary.mockReturnValueOnce({
+        status: 'suspicious',
+        numbersChecked: 3,
+        allowedValueCount: 12,
+        unmatchedNumbers: [
+          { raw: '$87,000', value: 87000, kind: 'currency' },
+          { raw: '42%', value: 42, kind: 'percent' },
+          { raw: '19%', value: 19, kind: 'percent' },
+        ],
+      });
+
+      const { res, chunks } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      const result = await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(mockStoreSummary).not.toHaveBeenCalled();
+      expect(result.ok).toBe(true);
+      expect(chunks.find((c) => c.startsWith('event: done'))).toBeDefined();
+
+      const { logger } = await import('../../lib/logger.js');
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orgId: 1,
+          datasetId: 42,
+          status: 'suspicious',
+          unmatchedCount: 3,
+        }),
+        'AI summary not cached, validator marked it suspicious',
+      );
+
+      // The directive check runs after validation, so skipping the write must not skip it.
+      const events = mockTrackEvent.mock.calls.map((call) => call[2]);
+      expect(events).toContain('ai.summary_validation_flagged');
+      expect(events).toContain('ai.summary_directive_language_flagged');
+    });
+
+    async function notCachedCount(tier: string) {
+      const { registry } = await import('../../lib/metrics.js');
+      const metric = (await registry.getMetricsAsJSON()).find(
+        (m) => m.name === 'ai_summary_not_cached_total',
+      );
+      const samples = (metric?.values ?? []) as { labels: Record<string, string>; value: number }[];
+      return samples.find((v) => v.labels.tier === tier)?.value ?? 0;
+    }
+
+    it('counts a summary it keeps out of the cache under the tier that streamed it', async () => {
+      const before = { free: await notCachedCount('free'), pro: await notCachedCount('pro') };
+      streamOnce('Revenue reached $87,000 on a 42% margin. Payroll rose 19%.');
+      mockValidateSummary.mockReturnValueOnce({
+        status: 'suspicious',
+        numbersChecked: 3,
+        allowedValueCount: 12,
+        unmatchedNumbers: [
+          { raw: '$87,000', value: 87000, kind: 'currency' },
+          { raw: '42%', value: 42, kind: 'percent' },
+          { raw: '19%', value: 19, kind: 'percent' },
+        ],
+      });
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'free');
+
+      expect(mockStoreSummary).not.toHaveBeenCalled();
+      expect(await notCachedCount('free')).toBe(before.free + 1);
+      expect(await notCachedCount('pro')).toBe(before.pro);
+    });
+
+    it.each(['clean', 'warnings'] as const)('counts nothing for a summary marked %s', async (status) => {
+      const before = await notCachedCount('pro');
+      streamOnce('Revenue reached $87,000.');
+      mockValidateSummary.mockReturnValueOnce({
+        status,
+        numbersChecked: 1,
+        allowedValueCount: 12,
+        unmatchedNumbers:
+          status === 'warnings'
+            ? [{ raw: '$87,000', value: 87000, kind: 'currency' }]
+            : [],
+      });
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(await notCachedCount('pro')).toBe(before);
+    });
+
+    it.each(['clean', 'warnings'] as const)('caches a summary marked %s', async (status) => {
+      streamOnce('Revenue reached $87,000.');
+      mockValidateSummary.mockReturnValueOnce({
+        status,
+        numbersChecked: 1,
+        allowedValueCount: 12,
+        unmatchedNumbers:
+          status === 'warnings'
+            ? [{ raw: '$87,000', value: 87000, kind: 'currency' }]
+            : [],
+      });
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(mockStoreSummary).toHaveBeenCalledOnce();
+      expect(mockStoreSummary).toHaveBeenCalledWith(
+        expect.objectContaining({ orgId: 1, datasetId: 42, content: 'Revenue reached $87,000.' }),
+      );
+    });
+
+    it('keeps a status it has never seen out of the cache', async () => {
+      streamOnce('Revenue reached $87,000.');
+      mockValidateSummary.mockReturnValueOnce({
+        status: 'unreviewed',
+        numbersChecked: 1,
+        allowedValueCount: 12,
+        unmatchedNumbers: [],
+      });
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(mockStoreSummary).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('checking the text it stores', () => {
+    const total = (value: number): ComputedStat => ({
+      statType: StatType.Total,
+      category: null,
+      value,
+      sampleSize: 12,
+      details: { scope: 'overall', count: 12 },
+    });
+
+    // The real strip and validator, so the text each one sees is the text the other produced.
+    function streamWithMadeUpCite(text: string, promptedStats: ComputedStat[] = []) {
+      mockStreamInterpretation.mockImplementationOnce(
+        async (_prompt: string, onText: (d: string) => void) => {
+          onText(text);
+          return { fullText: text, usage: { inputTokens: 100, outputTokens: 20 } };
+        },
+      );
+      mockAssemblePrompt.mockReturnValueOnce({
+        system: 'test system prompt',
+        user: 'test user prompt',
+        metadata: defaultMetadata,
+        promptedStats,
+        referenceText: '',
+      });
+      mockValidateCiteRefs.mockReturnValueOnce({ invalidRefs: ['bogus'] });
+      mockStripInvalidCiteRefs.mockImplementationOnce((...args: unknown[]) =>
+        stripInvalidCiteRefs(String(args[0]), args[1] as string[]),
+      );
+      mockValidateSummary.mockImplementationOnce(validateSummary);
+    }
+
+    it('caches a summary whose only figures sat inside a made-up cite, since the stored text has none', async () => {
+      streamWithMadeUpCite(
+        'Revenue rose <cite id="bogus">$9,999 and 77% and $123,456</cite> this year.',
+      );
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(mockValidateSummary).toHaveBeenCalledWith('Revenue rose  this year.', [], {
+        referenceText: '',
+      });
+      expect(mockStoreSummary).toHaveBeenCalledWith(
+        expect.objectContaining({ content: 'Revenue rose  this year.' }),
+      );
+    });
+
+    it('checks the figures that stripping a cite joins together, since those are what it stores', async () => {
+      streamWithMadeUpCite(
+        'We took $1<cite id="bogus">x</cite>2,000, $3<cite id="bogus">y</cite>4,000 and $5<cite id="bogus">z</cite>6,000.',
+        [total(1), total(3), total(5)],
+      );
+
+      const { res } = createMockRes();
+      const { streamToSSE } = await import('./streamHandler.js');
+      await streamToSSE(res, 1, 42, 99, 'pro');
+
+      expect(mockValidateSummary).toHaveBeenCalledWith(
+        'We took $12,000, $34,000 and $56,000.',
+        expect.any(Array),
+        { referenceText: '' },
+      );
+      expect(mockStoreSummary).not.toHaveBeenCalled();
+    });
   });
 
   it('sends error event on stream failure', async () => {
@@ -726,15 +1014,53 @@ describe('streamToSSE', () => {
     // verify warning was logged, not an unhandled rejection
     const { logger } = await import('../../lib/logger.js');
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ err: dbError }),
+      expect.objectContaining({ errName: 'Error' }),
       'failed to cache AI summary, stream already delivered',
     );
+  });
+
+  it('logs a failed cache write by type and code, since the query error prints the summary', async () => {
+    const summary = 'Revenue at Acme Bakery reached $87,000.';
+    mockStreamInterpretation.mockImplementationOnce(
+      async (_prompt: string, onText: (d: string) => void) => {
+        onText(summary);
+        return { fullText: summary, usage: { inputTokens: 100, outputTokens: 20 } };
+      },
+    );
+    const violation = Object.assign(
+      new Error('insert or update on table "ai_summaries" violates foreign key constraint'),
+      { code: '23503' },
+    );
+    mockStoreSummary.mockRejectedValueOnce(
+      new DrizzleQueryError(
+        'insert into "ai_summaries" ("org_id", "dataset_id", "content") values ($1, $2, $3)',
+        [1, 42, summary],
+        violation,
+      ),
+    );
+
+    const { res } = createMockRes();
+    const { streamToSSE } = await import('./streamHandler.js');
+    await streamToSSE(res, 1, 42, 99, 'pro');
+
+    const { logger } = await import('../../lib/logger.js');
+    const warnings = (logger.warn as Mock).mock.calls;
+    const failedWrite = warnings.find(
+      (call) => call[1] === 'failed to cache AI summary, stream already delivered',
+    );
+    expect(failedWrite?.[0]).toEqual({
+      orgId: 1,
+      datasetId: 42,
+      errName: 'DrizzleQueryError',
+      pgCode: '23503',
+    });
+    expect(JSON.stringify(warnings)).not.toContain('Acme Bakery');
   });
 
   // Each of these used to log what the model wrote: the ref ids, the invented
   // figures with the sentence around them, and on a failed cache write the
   // drizzle message, which carries every bound parameter including the summary.
-  it('logs counts and the error object, never the summary text or what it cited', async () => {
+  it('logs counts, never the summary text or what it cited', async () => {
     const summary =
       'Pemberton Floral paid $87,000 <stat id="PembertonFloral"/> <cite id="42:breakdown:Pemberton Floral:0"/>';
     mockStreamInterpretation.mockImplementation(
@@ -778,10 +1104,8 @@ describe('streamToSSE', () => {
       expect.objectContaining({ unmatchedCount: 1 }),
       'AI summary validation flagged unmatched numbers',
     ]);
-    // Passed whole so the logger's err serializer can strip the parameters.
-    // A string here is the drizzle message, parameters and all.
     expect(warnings).toContainEqual([
-      expect.objectContaining({ err: dbError }),
+      { orgId: 1, datasetId: 42, errName: 'DrizzleQueryError', pgCode: undefined },
       'failed to cache AI summary, stream already delivered',
     ]);
 
@@ -1042,6 +1366,7 @@ describe('AI latency instrumentation (NFR2, NFR3)', () => {
       user: 'test user prompt',
       metadata: defaultMetadata,
       promptedStats: [],
+      referenceText: 'test business context and benchmarks',
     });
     mockValidateSummary.mockReturnValue({
       status: 'clean',

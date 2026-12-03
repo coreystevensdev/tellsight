@@ -106,6 +106,41 @@ describe('ShareMenu', () => {
     expect(screen.queryByRole('button', { name: /download png/i })).toBeNull();
   });
 
+  it('shows a link the clipboard refused once the menu opens', () => {
+    render(
+      <ShareMenu
+        status="idle"
+        onGenerate={noop}
+        onDownload={noop}
+        onCopy={noop}
+        uncopiedLink="https://tellsight.example/share/k3y"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /share/i }));
+
+    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveValue(
+      'https://tellsight.example/share/k3y',
+    );
+  });
+
+  it('focuses a link the clipboard refused rather than the first button', () => {
+    render(
+      <ShareMenu
+        status="idle"
+        onGenerate={noop}
+        onDownload={noop}
+        onCopy={noop}
+        onCopyLink={vi.fn().mockResolvedValue(false)}
+        uncopiedLink="https://tellsight.example/share/k3y"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /share/i }));
+
+    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveFocus();
+  });
+
   it('has aria-label on all interactive elements', () => {
     render(
       <ShareMenu
@@ -250,6 +285,26 @@ describe('ShareFab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /share insight/i }));
     expect(screen.getByTestId('share-sheet')).toBeTruthy();
+  });
+
+  it('shows a link the clipboard refused in the sheet', () => {
+    mockIsMobile = true;
+    render(
+      <ShareFab
+        visible
+        status="idle"
+        onGenerate={noop}
+        onDownload={noop}
+        onCopy={noop}
+        uncopiedLink="https://tellsight.example/share/k3y"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /share insight/i }));
+
+    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveValue(
+      'https://tellsight.example/share/k3y',
+    );
   });
 
   it('FAB has minimum 48px touch target', () => {

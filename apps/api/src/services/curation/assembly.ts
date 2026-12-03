@@ -370,6 +370,8 @@ export function assemblePrompt(
     day: 'numeric',
   });
   const benchmarks = getIndustryBenchmarks(businessProfile?.businessType) ?? 'No industry benchmarks available.';
+  // Every user template injects both, so the validator can treat their figures as printed.
+  const referenceText = `${businessContext}\n${benchmarks}`;
 
   // Gated here, not in scoreInsights: scoring ranks every candidate for every
   // consumer of ScoredInsight (digest, alerts, NL Q&A), and a thin stat can
@@ -424,6 +426,7 @@ export function assemblePrompt(
         suppressedForSampleSize,
       },
       promptedStats: [],
+      referenceText,
     };
   }
 
@@ -455,5 +458,11 @@ export function assemblePrompt(
     suppressedForSampleSize,
   };
 
-  return { system: template.system, user, metadata, promptedStats: survivors.map((i) => i.stat) };
+  return {
+    system: template.system,
+    user,
+    metadata,
+    promptedStats: survivors.map((i) => i.stat),
+    referenceText,
+  };
 }

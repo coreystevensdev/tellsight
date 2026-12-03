@@ -118,12 +118,13 @@ describe('shareService', () => {
       expect(snapshot.dateRange).toBe('Date range unavailable');
     });
 
-    it('throws ValidationError when no cached summary exists', async () => {
+    it('refuses with SUMMARY_NOT_CACHED when no cached summary exists', async () => {
       mockGetCachedSummary.mockResolvedValueOnce(null);
 
-      await expect(generateShareLink(10, 5, 1)).rejects.toThrow(
-        'no cached summary',
-      );
+      await expect(generateShareLink(10, 5, 1)).rejects.toMatchObject({
+        code: 'SUMMARY_NOT_CACHED',
+        statusCode: 409,
+      });
     });
 
     it('throws NotFoundError when org is missing', async () => {

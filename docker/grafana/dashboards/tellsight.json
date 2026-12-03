@@ -68,6 +68,10 @@
         {
           "expr": "sum(rate(ai_summary_total[1m])) by (tier, outcome)",
           "legendFormat": "{{tier}} {{outcome}}"
+        },
+        {
+          "expr": "sum(rate(ai_summary_not_cached_total[1m])) by (tier)",
+          "legendFormat": "{{tier}} discarded as suspicious"
         }
       ]
     },
