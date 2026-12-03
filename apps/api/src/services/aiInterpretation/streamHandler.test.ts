@@ -998,7 +998,8 @@ describe('streamToSSE', () => {
         };
       },
     );
-    mockStoreSummary.mockRejectedValue(new Error('DB constraint violation'));
+    const dbError = new Error('DB constraint violation');
+    mockStoreSummary.mockRejectedValue(dbError);
 
     const { res, chunks } = createMockRes();
 
@@ -1054,6 +1055,68 @@ describe('streamToSSE', () => {
       pgCode: '23503',
     });
     expect(JSON.stringify(warnings)).not.toContain('Acme Bakery');
+  });
+
+  // Each of these used to log what the model wrote: the ref ids, the invented
+  // figures with the sentence around them, and on a failed cache write the
+  // drizzle message, which carries every bound parameter including the summary.
+  it('logs counts, never the summary text or what it cited', async () => {
+    const summary =
+      'Pemberton Floral paid $87,000 <stat id="PembertonFloral"/> <cite id="42:breakdown:Pemberton Floral:0"/>';
+    mockStreamInterpretation.mockImplementation(
+      async (_prompt: string, onText: (d: string) => void) => {
+        onText(summary);
+        return { fullText: summary, usage: { inputTokens: 100, outputTokens: 20 } };
+      },
+    );
+    mockValidateStatRefs.mockReturnValueOnce({ invalidRefs: ['PembertonFloral'] });
+    mockValidateCiteRefs.mockReturnValueOnce({ invalidRefs: ['42:breakdown:Pemberton Floral:0'] });
+    mockValidateSummary.mockReturnValueOnce({
+      status: 'warnings',
+      numbersChecked: 1,
+      allowedValueCount: 4,
+      unmatchedNumbers: [
+        { raw: '$87,000', value: 87000, kind: 'currency', context: 'Pemberton Floral paid $87,000' },
+      ],
+    });
+    const dbError = new DrizzleQueryError(
+      'insert into "ai_summaries" ("org_id", "dataset_id", "content") values ($1, $2, $3)',
+      [1, 42, summary],
+      new Error('connection terminated'),
+    );
+    mockStoreSummary.mockRejectedValueOnce(dbError);
+
+    const { res } = createMockRes();
+    const { streamToSSE } = await import('./streamHandler.js');
+    await streamToSSE(res, 1, 42, 99, 'pro');
+
+    const { logger } = await import('../../lib/logger.js');
+    const warnings = vi.mocked(logger.warn).mock.calls;
+    expect(warnings).toContainEqual([
+      expect.objectContaining({ invalidRefCount: 1 }),
+      'AI summary referenced unknown stat IDs, stripped before cache',
+    ]);
+    expect(warnings).toContainEqual([
+      expect.objectContaining({ invalidRefCount: 1 }),
+      'AI summary referenced unknown stat instance IDs, stripped before cache',
+    ]);
+    expect(warnings).toContainEqual([
+      expect.objectContaining({ unmatchedCount: 1 }),
+      'AI summary validation flagged unmatched numbers',
+    ]);
+    expect(warnings).toContainEqual([
+      { orgId: 1, datasetId: 42, errName: 'DrizzleQueryError', pgCode: undefined },
+      'failed to cache AI summary, stream already delivered',
+    ]);
+
+    const strings: string[] = [];
+    JSON.stringify(warnings, (_key, value: unknown) => {
+      if (value instanceof Error) return undefined;
+      if (typeof value === 'string') strings.push(value);
+      return value;
+    });
+    expect(strings.join('\n')).not.toContain('Pemberton');
+    expect(strings.join('\n')).not.toContain('87,000');
   });
 
   it('calls res.end only once on double-end race', async () => {

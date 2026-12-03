@@ -90,7 +90,7 @@ export async function resolveDigestSummary({
       : chartRefsStripped;
   if (citeReport.invalidRefs.length > 0) {
     logger.warn(
-      { orgId, datasetId, invalidRefs: citeReport.invalidRefs, promptVersion },
+      { orgId, datasetId, invalidRefCount: citeReport.invalidRefs.length, promptVersion },
       'AI summary referenced unknown stat instance IDs, stripped before cache',
     );
   }
