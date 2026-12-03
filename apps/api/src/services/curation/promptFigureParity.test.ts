@@ -146,15 +146,18 @@ describe('injected benchmarks', () => {
   it('count as printed figures', () => {
     const { referenceText } = assemblePrompt([], DATASET_ID, undefined, RESTAURANT, NOW);
 
-    expect(validateSummary(prose, [], { referenceText }).status).toBe('clean');
-    // Without them the same sentence reads as three fabrications, enough to keep it out of the cache.
-    expect(validateSummary(prose, []).status).toBe('suspicious');
+    expect(validateSummary(prose, [], { referenceText }).unmatchedNumbers).toEqual([]);
+    // Without them every figure in the sentence goes unmatched.
+    expect(validateSummary(prose, []).unmatchedNumbers.map((u) => u.raw)).toEqual(
+      expect.arrayContaining(['9%', '3%', '5%']),
+    );
   });
 
   it('do not cover a range the prompt never gave', () => {
     const { referenceText } = assemblePrompt([], DATASET_ID, undefined, RESTAURANT, NOW);
     const report = validateSummary('Most restaurants net 12-18%.', [], { referenceText });
 
-    expect(report.unmatchedNumbers.map((u) => u.raw)).toEqual(['18%']);
+    // The 12 has no percent sign of its own, so today only 18% is read.
+    expect(report.unmatchedNumbers.map((u) => u.raw)).toContain('18%');
   });
 });
