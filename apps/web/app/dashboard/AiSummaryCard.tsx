@@ -114,7 +114,12 @@ export function AiSummaryCard({
     retryable,
     maxRetriesReached,
     retry,
+    summarySaved,
   } = useAiStream(hasCached ? null : datasetId);
+
+  // Only an explicit false. Undefined means the server said nothing, which is the free-tier
+  // preview's case, and that reader already has its own upgrade message.
+  const withheld = summarySaved === false;
 
   // bindings come from the raw buffer (tags intact). Streaming path uses
   // useAiStream.rawText; cached path parses cachedContent directly. Both
@@ -156,6 +161,21 @@ export function AiSummaryCard({
   useEffect(() => {
     if (hasCached) onStreamComplete?.();
   }, [hasCached, onStreamComplete]);
+
+  // Said once, in the session it happened. Nothing persists a withheld summary, so a reload shows
+  // the ordinary empty card: that is accepted, not an oversight.
+  const withheldNotice = withheld ? (
+    <p
+      id="ai-summary-withheld"
+      className="mt-3 border-l-2 border-accent-warm pl-3 text-xs text-warning"
+      role="status"
+      aria-live="polite"
+    >
+      {status === 'timeout'
+        ? 'This summary was not saved because it did not finish. Generate it again when you need it.'
+        : 'This summary was not saved. Some of its figures did not match your data, so it will not be reused or shared.'}
+    </p>
+  ) : null;
 
   const completionFooter = (
     <PostCompletionFooter
@@ -270,6 +290,7 @@ export function AiSummaryCard({
         <p className="text-sm italic text-muted-foreground">
           We focused on the most important findings to keep things quick.
         </p>
+        {withheldNotice}
         {completionFooter}
         {detailSheets}
       </div>
@@ -310,7 +331,12 @@ export function AiSummaryCard({
       aria-label="AI business summary"
     >
       <h3 className="mb-4 font-serif text-lg font-medium text-card-foreground">Analysis</h3>
-      <div aria-live="polite" aria-busy={isActive}>
+      <div
+        aria-live="polite"
+        aria-busy={isActive}
+        aria-describedby={withheld ? 'ai-summary-withheld' : undefined}
+        className={withheld ? 'opacity-80' : undefined}
+      >
         <SummaryText
           text={text}
           bindings={isDone ? details.bindings : undefined}
@@ -323,6 +349,7 @@ export function AiSummaryCard({
         />
         {isActive && <StreamingCursor />}
       </div>
+      {withheldNotice}
       {isDone && completionFooter}
       {detailSheets}
     </div>
