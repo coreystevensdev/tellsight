@@ -905,3 +905,53 @@ describe('AiSummaryCard citation markers', () => {
     );
   });
 });
+
+describe('AiSummaryCard withheld summary', () => {
+  const WITHHELD = /This summary was not saved\. Some of its figures did not match your data/;
+
+  it('tells the reader when a completed summary was not saved', () => {
+    mockUseAiStream.mockReturnValue(
+      defaultHookReturn({ status: 'done', text: 'Sales rose.', summarySaved: false }),
+    );
+
+    render(<AiSummaryCard datasetId={1} />);
+    expect(screen.getByText(WITHHELD)).toBeTruthy();
+  });
+
+  it('says nothing when the summary was saved', () => {
+    mockUseAiStream.mockReturnValue(
+      defaultHookReturn({ status: 'done', text: 'Sales rose.', summarySaved: true }),
+    );
+
+    render(<AiSummaryCard datasetId={1} />);
+    expect(screen.queryByText(WITHHELD)).toBeNull();
+  });
+
+  it('says nothing when the server sent no verdict, which is the free-tier case', () => {
+    // Undefined must not read as withheld: that reader already has its own upgrade message.
+    mockUseAiStream.mockReturnValue(defaultHookReturn({ status: 'done', text: 'Sales rose.' }));
+
+    render(<AiSummaryCard datasetId={1} />);
+    expect(screen.queryByText(WITHHELD)).toBeNull();
+  });
+
+  it('marks the withheld text provisional and points at the notice', () => {
+    mockUseAiStream.mockReturnValue(
+      defaultHookReturn({ status: 'done', text: 'Sales rose.', summarySaved: false }),
+    );
+
+    render(<AiSummaryCard datasetId={1} />);
+    const described = document.querySelector('[aria-describedby="ai-summary-withheld"]');
+    expect(described).toBeTruthy();
+    expect(described?.className).toContain('opacity-80');
+  });
+
+  it('tells a timed-out reader the summary was not saved, in its own words', () => {
+    mockUseAiStream.mockReturnValue(
+      defaultHookReturn({ status: 'timeout', text: 'Partial.', summarySaved: false }),
+    );
+
+    render(<AiSummaryCard datasetId={1} />);
+    expect(screen.getByText(/was not saved because it did not finish/)).toBeTruthy();
+  });
+});
