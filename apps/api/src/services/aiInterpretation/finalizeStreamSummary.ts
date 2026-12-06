@@ -27,6 +27,57 @@ interface FinalizeStreamSummaryInput {
   referenceText: string;
   metadata: ReturnType<typeof transparencyMetadataSchema.parse>;
   client?: typeof db | DbTransaction;
+  checks?: StreamSummaryChecks;
+}
+
+export interface StreamSummaryChecks {
+  cachedText: string;
+  statRefReport: ReturnType<typeof validateStatRefs>;
+  citeReport: ReturnType<typeof validateCiteRefs>;
+  validationReport: ReturnType<typeof validateSummary>;
+  summarySaved: boolean;
+}
+
+// The only place the keep rule is written. The cache gate below and the `done` event both read it,
+// so they cannot drift apart.
+const isKeepable = (status: string) => status === 'clean' || status === 'warnings';
+
+/**
+ * The strip-then-validate chain, with no logging or IO, so streamHandler can run it before it
+ * writes `done` and hand the result back here rather than it running twice.
+ *
+ * Order is why this is one unit: validateSummary reads the STRIPPED text, because that is what
+ * gets stored and what every later view and share link prints. Validating fullText instead would
+ * judge text the reader never sees and change the verdict.
+ */
+export function checkStreamSummary({
+  fullText,
+  promptedStats,
+  referenceText,
+  datasetId,
+}: Pick<
+  FinalizeStreamSummaryInput,
+  'fullText' | 'promptedStats' | 'referenceText' | 'datasetId'
+>): StreamSummaryChecks {
+  const statRefReport = validateStatRefs(fullText, promptedStats);
+  let cachedText = fullText;
+  if (statRefReport.invalidRefs.length > 0) {
+    cachedText = stripInvalidStatRefs(fullText, statRefReport.invalidRefs);
+  }
+
+  const citeReport = validateCiteRefs(cachedText, promptedStats, datasetId);
+  if (citeReport.invalidRefs.length > 0) {
+    cachedText = stripInvalidCiteRefs(cachedText, citeReport.invalidRefs);
+  }
+
+  const validationReport = validateSummary(cachedText, promptedStats, { referenceText });
+  return {
+    cachedText,
+    statRefReport,
+    citeReport,
+    validationReport,
+    summarySaved: isKeepable(validationReport.status),
+  };
 }
 
 export async function finalizeStreamSummary({
@@ -40,12 +91,17 @@ export async function finalizeStreamSummary({
   referenceText,
   metadata,
   client,
+  checks,
 }: FinalizeStreamSummaryInput): Promise<void> {
+  // streamHandler runs the chain before it writes `done`, so the reader can be told, and passes the
+  // result back here rather than letting it run twice. The fallback covers callers that do not
+  // stream, such as runFullPipeline.
+  const { cachedText, statRefReport, citeReport, validationReport, summarySaved } =
+    checks ??
+    checkStreamSummary({ fullText, promptedStats: pipelineStats, referenceText, datasetId });
+
   // Either kind of id is model-written and can carry a customer name, so only the count is recorded.
-  const statRefReport = validateStatRefs(fullText, pipelineStats);
-  let cachedText = fullText;
   if (statRefReport.invalidRefs.length > 0) {
-    cachedText = stripInvalidStatRefs(fullText, statRefReport.invalidRefs);
     const invalidRefCount = statRefReport.invalidRefs.length;
     logger.warn(
       { orgId, datasetId, invalidRefCount, promptVersion },
@@ -60,9 +116,7 @@ export async function finalizeStreamSummary({
     });
   }
 
-  const citeReport = validateCiteRefs(cachedText, pipelineStats, datasetId);
   if (citeReport.invalidRefs.length > 0) {
-    cachedText = stripInvalidCiteRefs(cachedText, citeReport.invalidRefs);
     const invalidRefCount = citeReport.invalidRefs.length;
     logger.warn(
       { orgId, datasetId, invalidRefCount, promptVersion },
@@ -76,8 +130,6 @@ export async function finalizeStreamSummary({
     });
   }
 
-  // The text it stores, since that is what every later view and share link prints.
-  const validationReport = validateSummary(cachedText, pipelineStats, { referenceText });
   if (validationReport.status === 'clean') {
     logger.info(
       {
@@ -126,7 +178,7 @@ export async function finalizeStreamSummary({
   }
 
   // Every later view and share link reads the cached row, so an unlisted status stays uncached.
-  if (validationReport.status !== 'clean' && validationReport.status !== 'warnings') {
+  if (!summarySaved) {
     aiSummaryNotCachedTotal.inc({ tier });
     logger.warn(
       {
