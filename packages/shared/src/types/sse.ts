@@ -8,6 +8,10 @@ export interface SseDoneEvent {
   usage: { inputTokens: number; outputTokens: number } | null;
   reason?: string;
   metadata?: TransparencyMetadata;
+  // Whether the summary was kept, not what the validator decided: a timeout leaves nothing cached
+  // either, so both paths set it and the card has one rule. Absent means say nothing, which is what
+  // the free-tier preview wants since `upgrade_required` is already that reader's message.
+  summarySaved?: boolean;
 }
 
 export interface SseErrorEvent {

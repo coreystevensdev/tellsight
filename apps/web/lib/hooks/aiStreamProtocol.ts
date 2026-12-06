@@ -9,13 +9,7 @@ import {
 import type { TransparencyMetadata } from 'shared/types';
 
 export type StreamStatus =
-  | 'idle'
-  | 'connecting'
-  | 'streaming'
-  | 'done'
-  | 'error'
-  | 'timeout'
-  | 'free_preview';
+  'idle' | 'connecting' | 'streaming' | 'done' | 'error' | 'timeout' | 'free_preview';
 
 export interface StreamState {
   status: StreamStatus;
@@ -26,12 +20,15 @@ export interface StreamState {
   code: string | null;
   retryable: boolean;
   retryCount: number;
+  // Undefined means the server said nothing, which is what the free-tier preview sends: that
+  // reader already has `upgrade_required`. Only an explicit false is a withheld summary.
+  summarySaved?: boolean;
 }
 
 export type StreamAction =
   | { type: 'START'; isRetry?: boolean }
   | { type: 'TEXT'; delta: string }
-  | { type: 'DONE'; metadata?: TransparencyMetadata | null }
+  | { type: 'DONE'; metadata?: TransparencyMetadata | null; summarySaved?: boolean }
   | { type: 'ERROR'; message: string; code?: string; retryable?: boolean }
   | { type: 'PARTIAL'; text: string; metadata?: TransparencyMetadata | null }
   | { type: 'CACHE_HIT'; content: string; metadata?: TransparencyMetadata | null }
@@ -77,9 +74,17 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
       const rawText = state.rawText + action.delta;
       return { ...state, status: 'streaming', rawText, text: stripDisplayTags(rawText) };
     }
-    case 'DONE':
-      if (state.status === 'timeout' || state.status === 'free_preview') return state;
-      return { ...state, status: 'done', metadata: action.metadata ?? null };
+    case 'DONE': {
+      // PARTIAL has already set 'timeout' by the time its DONE arrives, so the status must not be
+      // overwritten, but the verdict still has to land: a timed-out summary is not saved either.
+      const summarySaved = action.summarySaved ?? state.summarySaved;
+      if (state.status === 'timeout' || state.status === 'free_preview') {
+        // Still a no-op when there is nothing to record, which is the free-tier preview's case:
+        // it sends no verdict, so returning state keeps the identity callers rely on.
+        return summarySaved === state.summarySaved ? state : { ...state, summarySaved };
+      }
+      return { ...state, status: 'done', metadata: action.metadata ?? null, summarySaved };
+    }
     case 'UPGRADE_REQUIRED':
       return { ...state, status: 'free_preview' };
     case 'ERROR':
@@ -111,10 +116,7 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
   }
 }
 
-export function parseSseLines(
-  buffer: string,
-  dispatch: (action: StreamAction) => void,
-): string {
+export function parseSseLines(buffer: string, dispatch: (action: StreamAction) => void): string {
   const lines = buffer.split('\n');
   const remainder = lines.pop() ?? '';
   let currentEvent = '';
@@ -131,7 +133,11 @@ export function parseSseLines(
             dispatch({ type: 'TEXT', delta: parsed.text });
             break;
           case 'done':
-            dispatch({ type: 'DONE', metadata: parsed.metadata ?? null });
+            dispatch({
+              type: 'DONE',
+              metadata: parsed.metadata ?? null,
+              summarySaved: parsed.summarySaved,
+            });
             break;
           case 'error':
             dispatch({

@@ -8,7 +8,11 @@ import type { db, DbTransaction } from '../../lib/db.js';
 import { aiSummaryDuration } from '../../lib/metrics.js';
 import { CircuitOpenError } from '../../lib/circuitBreaker.js';
 import { streamInterpretation } from './claudeClient.js';
-import { finalizeStreamSummary } from './finalizeStreamSummary.js';
+import {
+  checkStreamSummary,
+  finalizeStreamSummary,
+  type StreamSummaryChecks,
+} from './finalizeStreamSummary.js';
 import { prepareStreamPrompt } from './prepareStreamPrompt.js';
 import { StreamSession } from './streamSession.js';
 import { StreamTextPolicy } from './streamTextPolicy.js';
@@ -19,17 +23,29 @@ function writeSseEvent(res: Response, event: string, data: unknown) {
 
 function mapStreamError(err: unknown): SseErrorEvent {
   if (err instanceof CircuitOpenError) {
-    return { code: 'AI_UNAVAILABLE', message: 'AI service is temporarily unavailable, try again shortly', retryable: true };
+    return {
+      code: 'AI_UNAVAILABLE',
+      message: 'AI service is temporarily unavailable, try again shortly',
+      retryable: true,
+    };
   }
   // order matters, APIConnectionTimeoutError extends APIConnectionError
   if (err instanceof Anthropic.APIConnectionTimeoutError) {
     return { code: 'TIMEOUT', message: 'The analysis took longer than expected', retryable: true };
   }
   if (err instanceof Anthropic.APIConnectionError) {
-    return { code: 'AI_UNAVAILABLE', message: 'AI service is temporarily unavailable', retryable: true };
+    return {
+      code: 'AI_UNAVAILABLE',
+      message: 'AI service is temporarily unavailable',
+      retryable: true,
+    };
   }
   if (err instanceof Anthropic.InternalServerError) {
-    return { code: 'AI_UNAVAILABLE', message: 'AI service is temporarily unavailable', retryable: true };
+    return {
+      code: 'AI_UNAVAILABLE',
+      message: 'AI service is temporarily unavailable',
+      retryable: true,
+    };
   }
   if (err instanceof Anthropic.RateLimitError) {
     return { code: 'RATE_LIMITED', message: 'Too many requests', retryable: false };
@@ -80,10 +96,7 @@ export async function streamToSSE(
       session.deregister();
       return { ok: false, clientDisconnected: true };
     }
-    logger.error(
-      { orgId, datasetId, err: (err as Error).message },
-      'curation pipeline failed',
-    );
+    logger.error({ orgId, datasetId, err: (err as Error).message }, 'curation pipeline failed');
     writeSseEvent(res, 'error', {
       code: 'PIPELINE_ERROR',
       message: 'Failed to prepare data for analysis',
@@ -96,11 +109,8 @@ export async function streamToSSE(
   const { promptInput, validatedMetadata, promptVersion, promptedStats, referenceText } = prepared;
 
   const streamStart = Date.now();
-  const textPolicy = new StreamTextPolicy(
-    tier,
-    streamStart,
-    session,
-    (event, data) => writeSseEvent(res, event, data),
+  const textPolicy = new StreamTextPolicy(tier, streamStart, session, (event, data) =>
+    writeSseEvent(res, event, data),
   );
 
   try {
@@ -130,22 +140,47 @@ export async function streamToSSE(
       return { ok: false };
     }
 
-    writeSseEvent(res, 'done', { usage: result.usage, metadata: validatedMetadata } satisfies SseDoneEvent);
+    // Runs here rather than inside finalizeStreamSummary because session.end() below closes the
+    // stream: this is the last moment a verdict can reach the card. A throw must not cost the
+    // reader text they already have, so a failed check reads as not saved and nothing is stored.
+    let checks: StreamSummaryChecks | undefined;
+    try {
+      checks = checkStreamSummary({
+        fullText: result.fullText,
+        promptedStats,
+        referenceText,
+        datasetId,
+      });
+    } catch (checkErr) {
+      logger.warn(
+        { orgId, datasetId, errName: (checkErr as object | null)?.constructor?.name },
+        'summary checks threw, treating the summary as not saved',
+      );
+    }
+
+    writeSseEvent(res, 'done', {
+      usage: result.usage,
+      metadata: validatedMetadata,
+      summarySaved: checks?.summarySaved ?? false,
+    } satisfies SseDoneEvent);
     aiSummaryDuration.observe({ tier, outcome: 'complete' }, (Date.now() - streamStart) / 1000);
     session.end();
 
-    await finalizeStreamSummary({
-      orgId,
-      datasetId,
-      userId,
-      tier,
-      promptVersion,
-      fullText: result.fullText,
-      promptedStats,
-      referenceText,
-      metadata: validatedMetadata,
-      client,
-    });
+    if (checks) {
+      await finalizeStreamSummary({
+        orgId,
+        datasetId,
+        userId,
+        tier,
+        promptVersion,
+        fullText: result.fullText,
+        promptedStats,
+        referenceText,
+        metadata: validatedMetadata,
+        client,
+        checks,
+      });
+    }
 
     return { ok: true, usage: result.usage };
   } catch (err) {
@@ -171,8 +206,17 @@ export async function streamToSSE(
           { orgId, datasetId, partialLength: textPolicy.text.length },
           'AI stream timed out, sending partial',
         );
-        writeSseEvent(res, 'partial', { text: textPolicy.text, metadata: validatedMetadata } satisfies SsePartialEvent);
-        writeSseEvent(res, 'done', { usage: null, reason: 'timeout' } satisfies SseDoneEvent);
+        writeSseEvent(res, 'partial', {
+          text: textPolicy.text,
+          metadata: validatedMetadata,
+        } satisfies SsePartialEvent);
+        // A timeout returns below without reaching finalizeStreamSummary, so nothing is cached and
+        // the reader loses the summary exactly as a suspicious verdict loses it.
+        writeSseEvent(res, 'done', {
+          usage: null,
+          reason: 'timeout',
+          summarySaved: false,
+        } satisfies SseDoneEvent);
       } else {
         logger.warn({ orgId, datasetId }, 'AI stream timed out, no text received');
         writeSseEvent(res, 'error', {
