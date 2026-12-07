@@ -23,6 +23,15 @@ Under the hood: multi-tenant Postgres with row-level security enforced in the da
 
 <sub>The badge counts what the suites executed, not what they collected, which under vitest 5 are different numbers. The mobile layout spec runs under both Chromium and WebKit, so eleven of the Playwright tests are a second copy rather than new coverage. The curation pipeline's financial math is the most heavily covered.</sub>
 
+## Engineering at a glance
+
+- Multi-tenant analytics using Next.js, Express, PostgreSQL RLS, Redis and BullMQ.
+- Computed statistics rather than raw transactions enter prompt assembly.
+- CI checks migration compatibility, dependency advisories, secrets and log redaction.
+- Reported faithfulness: 0.943 across 87 samples; see evaluation history.
+
+[Getting started](#getting-started) · [Known limitations](#known-limitations)
+
 ## If you only read one thing
 
 This README is long because the measurement is the point, and that makes the
