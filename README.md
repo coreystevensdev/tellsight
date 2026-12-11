@@ -20,7 +20,7 @@ Tellsight is a financial analytics dashboard for small businesses. It connects a
 ## Features
 
 - CSV import and connectors for QuickBooks, Xero, Shopify, Square and bank feeds (bank feed credentials are not configured in the public deployment).
-- Revenue and expense charts, streaming AI summaries and shareable insights.
+- Revenue and expense charts, streaming AI summaries and shareable insights. Free accounts receive a 50-word AI preview.
 - PostgreSQL row-level security for organization isolation.
 - Weekly email digests with prior-week context.
 - Claim citations that expose the underlying computed statistics and source rows.
@@ -57,6 +57,8 @@ flowchart LR
 The Next.js backend-for-frontend proxies requests to Express. The curation pipeline computes and ranks statistics before assembling prompts. Prompt assembly accepts computed statistics, not raw transaction rows.
 
 The Claude SDK integration includes retries, a circuit breaker, cost controls and prompt caching. The weekly digest uses four BullMQ queues with independent concurrency, deterministic job IDs and retry budgets. PostgreSQL stores cached summaries; Redis supports queues, rate limits and shared worker state.
+
+The circuit breaker exports the `circuit_breaker_open` Prometheus gauge.
 
 See [engineering notes](docs/readme-engineering-notes.md) and [ADR 0001](docs/adr/0001-anthropic-sdk-over-langchain.md) for design details.
 
@@ -140,17 +142,31 @@ The repository reports 6,360 test executions, including mobile browser tests run
 
 Run `pnpm test:eval` for eval script tests, `pnpm eval` for the offline summary evaluation, `pnpm eval:qa` for Q&A and `pnpm eval:proposals` for proposal routing. The proposal precision track is CI-gated; the full summary and Q&A evaluations run offline. See [evaluation history](docs/eval-history.md) for model versions, methodology and corrections.
 
+For Q&A, the evaluation uses a fixed fixture set. Its committed snapshot records 1.00 aggregate accuracy across all 8 fixtures against a floor of 0.85, measured 2026-08-02 on `claude-sonnet-4-5-20250929`. The proposal routing evaluation's current measured precision is 0.8 (4 of 5 needs_approval fixtures).
+
+The k6 load test enforces three thresholds: p95 latency < 2s, p99 latency < 5s and error rate < 1%.
+
 AI-assisted development was used. Automated tests, fixture-based evaluation and output validation help identify implementation and model errors. The detailed notes describe validation failures and subsequent fixes.
 
 ## Known limitations
 
-- Revenue-only connectors cannot calculate reliable operating margin or cash flow. Margin and break-even are suppressed, but the cash-flow figure can still be misleading.
-- Streaming summaries can reach the browser before validation completes. Numeric checks are approximate and do not guarantee factual accuracy; digest and alert emails use separate calls.
-- The public deployment uses one EC2 instance and single-AZ RDS, with one-day automated backup retention and daily snapshots retained for 30 days.
-- The bank connector requires credentials not configured in the public deployment.
-- The deployed prompt missed the non-obvious actionable insight criterion in 7 of 155 generations (4.5%, 95% CI 2.2–9.0%).
+The following list is fifteen named gaps. See [engineering notes](docs/readme-engineering-notes.md#known-limitations) for measurements and implementation details.
 
-See [full engineering notes and limitations](docs/readme-engineering-notes.md#known-limitations) for the remaining limitations, measurements and trade-offs.
+- **Stripe test mode.** No real payments are collected.
+- **Connector test accounts.** Public demo data is synthetic; connected provider accounts are test or development accounts.
+- **Inline scripts.** The CSP permits inline scripts; see ADR 0002.
+- **Synthetic seed data.** Unusual CSV formats may expose untested cases.
+- **Heuristic scoring.** Relevance weights are hand-tuned.
+- **Free preview.** The preview is capped at 50 words, with possible overshoot at the final streaming chunk.
+- **Revenue-only cash flow.** Sales and refunds alone cannot establish operating cash flow; the displayed figure may be misleading.
+- **Connector availability.** Bank feed credentials are not configured in the public deployment.
+- **Chart rendering.** Rendering is serialized to one concurrent render per process.
+- **Expired proposals.** Digest recovery covers a limited 28-day lookback.
+- **Agent direction and time windows.** Direction is modelled four different ways and eleven of the fifteen carry no direction field. Direction and time-window validation remain limited.
+- **Streaming validation.** Directive language can reach the browser before validation; digest and alert emails use separate calls.
+- **Numeric validation.** Approximate figure matching does not guarantee factual accuracy.
+- **Insight quality.** The deployed prompt missed the actionable insight criterion in 7 of 155 generations (4.5%, 95% CI 2.2–9.0%).
+- **Infrastructure.** One EC2 instance and single-AZ RDS, one-day automated backup retention and 30-day daily snapshots. The target is 99.5% monthly availability, not a measured uptime guarantee.
 
 ## Documentation
 
