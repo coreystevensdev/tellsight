@@ -144,7 +144,7 @@ Run `pnpm test:eval` for eval script tests, `pnpm eval` for the offline summary 
 
 For Q&A, the evaluation uses a fixed fixture set. Its committed snapshot records 1.00 aggregate accuracy across all 8 fixtures against a floor of 0.85, measured 2026-08-02 on `claude-sonnet-4-5-20250929`. The proposal routing evaluation's current measured precision is 0.8 (4 of 5 needs_approval fixtures).
 
-The k6 load test enforces three thresholds: p95 latency < 2s, p99 latency < 5s and error rate < 1%.
+The k6 load test enforces three thresholds: error rate < 1%, check pass rate > 99%, and request latency below 2s at p95 and 5s at p99.
 
 AI-assisted development was used. Automated tests, fixture-based evaluation and output validation help identify implementation and model errors. The detailed notes describe validation failures and subsequent fixes.
 
