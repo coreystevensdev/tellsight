@@ -9,9 +9,9 @@
 
 `proposalValidation.ts` now re-derives every figure in an agent proposal against the ComputedStat set and drops the proposal when a number is not derivable. That closed the first of three checks that claim-level verification was supposed to cover: is the number present, does the named window match, does the stated direction match. This records why the second and third are not built, and what the third will look like when it is.
 
-The obvious shape for a direction check is a `direction: 'up' | 'down' | 'flat'` field on the proposal, validated against the sign of the cited stat. It does not survive contact with the stat types.
+The obvious shape for a direction check is a `direction: 'up' | 'down' | 'flat'` field on the proposal, validated against the sign of the cited stat. The existing stat types use different direction vocabularies.
 
-**Direction is not one thing in this codebase.** Four of the fifteen detail shapes in `types.ts` declare a direction, and no two of them use the same vocabulary:
+**Direction vocabularies.** Four of the fifteen detail shapes in `types.ts` declare a direction, and no two of them use the same vocabulary:
 
 - `AnomalyDetails.direction: 'above' | 'below'`
 - `CategoryVarianceDetails.direction: 'over' | 'under' | 'on_plan'`
@@ -20,7 +20,7 @@ The obvious shape for a direction check is a `direction: 'up' | 'down' | 'flat'`
 
 The other eleven have no direction field at all. `TrendDetails` carries the sign implicitly in `growthPercent` and `slope`; `TotalDetails`, `AverageDetails`, `CategoryBreakdownDetails`, `RunwayDetails`, `BreakEvenDetails`, `SeasonalProjectionDetails`, `YearOverYearDetails`, `CashForecastDetails`, `TaxSetAsideDetails` and `CustomerConcentrationDetails` carry none.
 
-So a shared up/down field needs a mapping from each of those onto two or three buckets, and the mapping is a judgment call rather than a translation. An expense anomaly `'above'` its bound is directionally up and semantically bad. A revenue trend up is up and good. Whether `'burning'` is "down" depends on whether the axis is cash or cash burn. Picking a convention does not make the ambiguity go away, it hides it in a lookup table that later readers will have to reverse-engineer.
+So a shared up/down field needs a mapping from each of those onto two or three buckets, and the mapping is a judgment call rather than a translation. An expense anomaly `'above'` its bound is directionally up and semantically bad. A revenue trend up is up and good. Whether `'burning'` is "down" depends on whether the axis is cash or cash burn. A shared mapping would require explicit semantic conventions for each statistic.
 
 **A proposal citing two stats can correctly describe opposite movements.** "Margin shrank while revenue grew" is true, common, and the shape the agent prompt actively asks for: it tells the model to prefer findings that connect multiple stats. A sign check over the evidence set would read that as a contradiction.
 
@@ -45,9 +45,9 @@ The window check gets no equivalent and is not planned. There is no token to cop
 
 ## Consequences
 
-**It catches declared contradiction, not prose contradiction.** A proposal that cites a `'burning'` cash-flow stat and reports `'surplus'` is dropped. A proposal that echoes `'burning'` correctly and still writes optimistic sentences passes. That is the ceiling without natural-language analysis, and naming the ceiling is better than implying the broader check exists.
+**Validation scope.** A proposal that cites a `'burning'` cash-flow stat and reports `'surplus'` is dropped. A proposal that echoes `'burning'` correctly and still writes optimistic sentences passes. Detecting contradictions in prose would require additional natural-language analysis.
 
-**It fires on a subset.** Only three stat types declare a direction, so most proposals will omit `movement` and the check will be a no-op for them. Worth knowing before reading a clean result as coverage.
+**Stat coverage.** Four stat types declare a direction, so most proposals will omit `movement` and the check will be a no-op for them. A passing result therefore does not establish coverage across all stat types.
 
 **It shipped before the eval arm could grade it, deliberately and against the recommendation below.** The arm that grades `v1-agent` landed in PR 255 and has never run: the API key reports a zero credit balance. Shipping an unmeasured prompt change one commit after merging a fix whose entire point was that this prompt was ungraded would repeat the defect in a new place. Order of operations: credits, then `pnpm eval` for a baseline, then the prompt change, then re-run and compare.
 

@@ -9,7 +9,7 @@
 
 ADR 0003 added an optional `movement` to the proposal contract: the model copies the direction token from the stat it cites, and `validateProposalCandidate` compares it by string equality. Two rules enforced it, and both dropped the whole proposal.
 
-It also parked itself. Its own closing section says to revisit once the eval arm has a baseline, and names what to read off that baseline: "whether proposals cite multiple direction-bearing stats often enough that the skip rule makes the check pointless, and whether declared contradictions occur at all. If the model never contradicts its own cited token, this check buys nothing and should be dropped rather than shipped for completeness."
+ADR 0003 specified a follow-up evaluation. Its own closing section says to revisit once the eval arm has a baseline, and names what to read off that baseline: "whether proposals cite multiple direction-bearing stats often enough that the skip rule makes the check pointless, and whether declared contradictions occur at all. If the model never contradicts its own cited token, this check buys nothing and should be dropped rather than shipped for completeness."
 
 It recorded why nobody had read it: "The arm that grades `v1-agent` landed in PR 255 and has never run: the API key reports a zero credit balance."
 
@@ -20,7 +20,7 @@ That arm has now run, twice.
 36 samples on `cash-crunch`, 0 shed, 0 errored, `v1-agent`, subject `claude-sonnet-4-6`, judge `claude-sonnet-5`. A second arm of 36 ran the same fixture with two fields reordered in `RECORD_PROPOSAL_TOOL`, which is recorded separately in DW-265 and changed nothing here.
 
 - 67 `record_proposal` calls, 15 proposals kept. **77.6% dropped.**
-- **Declared contradictions: 0.** Not rare, absent. In 67 calls the model never once stated a direction token that disagreed with the single direction-bearing stat it cited.
+- **Declared contradictions: 0.** In the observed 67 calls the model never once stated a direction token that disagreed with the single direction-bearing stat it cited.
 - Present-when-absent drops: **19.**
 - Silent samples: 21 of 36, split **0 abstained, 21 all-dropped.** Across a full baseline the agent was never once silent by choice. The prompt sanctions calling the tool zero times and the model never took it.
 - Material-risk coverage: **0.417.** The 2.4-month runway reached the output in 42% of samples, and the other 58% is this rule, not the model missing it.
@@ -31,13 +31,13 @@ Every readable title lost to the present-when-absent rule is the same correct fi
 
 Present-when-absent clears `movement` and keeps the proposal. The contradiction rule is unchanged and still drops the whole proposal.
 
-The asymmetry is the point, and ADR 0003 already contains the argument for it without having drawn the line there. Its case for dropping is that a proposal reporting `surplus` against a `burning` stat is *wrong*: the prose and the data disagree and no part of the finding can be trusted. A proposal that states a movement no cited stat declares is not wrong, it is *unverifiable* in one optional field. ADR 0003 justified that second case in a single sentence, "Present-when-absent is itself a defect worth dropping on", and it is the only rule in that document with no argument behind it.
+The two cases require different validation outcomes. Its case for dropping is that a proposal reporting `surplus` against a `burning` stat is *wrong*: the prose and the data disagree and no part of the finding can be trusted. A proposal that states a movement no cited stat declares is not wrong, it is *unverifiable* in one optional field. ADR 0003 justified that second case in a single sentence, "Present-when-absent is itself a defect worth dropping on", and it is the only rule in that document with no argument behind it.
 
-Clearing costs nothing a reader can observe. `deriveDedupKey` is `kind:subject:facet`, so dedup is untouched. The only consumers of `.movement` anywhere in the repo are the tool schema, this validator, and the Zod schema; nothing renders it. It exists so the model echoes a token that can be compared, and a cleared field means there was nothing to compare against.
+Clearing the field does not change the rendered proposal. `deriveDedupKey` is `kind:subject:facet`, so dedup is untouched. The only consumers of `.movement` anywhere in the repo are the tool schema, this validator, and the Zod schema; nothing renders it. It exists so the model echoes a token that can be compared, and a cleared field means there was nothing to compare against.
 
 ## Consequences
 
-**The contradiction check keeps its mechanism and loses its justification-by-assumption.** Zero firings over 67 calls is the result ADR 0003 said would mean "this check buys nothing". It is kept anyway, deliberately: the cost is now one cleared field rather than a deleted finding, and a check that has never fired on a sound model is the one you want present the day the model stops being sound. What has changed is that its value is a measured zero rather than an assumed positive, and that is recorded here rather than implied.
+**The contradiction check keeps its mechanism and loses its justification-by-assumption.** Zero firings over 67 calls is the result ADR 0003 said would mean "this check buys nothing". It is kept anyway, deliberately: the cost is now one cleared field rather than a deleted finding, and the check remains useful as a safeguard against future contradictions. What has changed is that its value is a measured zero rather than an assumed positive, and that is recorded here rather than implied.
 
 **The skip rule's premise is untested.** ADR 0003's other parked question was whether multi-stat citations make the check a no-op. This baseline does not answer it, because `cash-crunch` carries exactly one direction-bearing stat (`cash_flow`). A fixture with two would be needed and none exists.
 
