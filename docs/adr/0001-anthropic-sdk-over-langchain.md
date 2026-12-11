@@ -6,11 +6,11 @@
 
 ## Context
 
-Tellsight has exactly one LLM use case: take a set of pre-computed statistics, assemble a prompt, and stream back a plain-English interpretation. There is no agent loop, no tool calling, no retrieval step, no chain of model calls. The curation pipeline does all the data work locally (computation, scoring, assembly) and hands the LLM a finished prompt. By design the model never sees raw rows, only `ComputedStat[]`.
+At the time of the original decision, Tellsight had one LLM use case: take a set of pre-computed statistics, assemble a prompt, and stream back a plain-English interpretation. The original implementation had no agent loop, tool calling, retrieval step or chain of model calls. See the dated amendments below for subsequent changes. The curation pipeline does all the data work locally (computation, scoring, assembly) and hands the LLM a finished prompt. By design the model never sees raw rows, only `ComputedStat[]`.
 
 The question was whether to reach for a framework (LangChain was the obvious candidate in early 2026) or call the provider SDK directly.
 
-Frameworks earn their keep when you need the things they abstract: swapping providers without touching call sites, composing multi-step chains, managing agent state, wiring retrieval. The cost is a large transitive dependency surface, an extra abstraction layer between our code and the API, and version churn that tends to lag provider feature releases.
+Frameworks can reduce implementation effort for: swapping providers without touching call sites, composing multi-step chains, managing agent state, wiring retrieval. The cost is a large transitive dependency surface, an extra abstraction layer between our code and the API, and version churn that tends to lag provider feature releases.
 
 ## Decision
 
@@ -58,7 +58,7 @@ The path is three stages, and only the first touches the model:
 
 No `tools`, no `tool_use` / `tool_choice`, no observe-act loop, no second model call. The model emits data; our code makes every control-flow decision. It is the interpretation pipeline's shape (curated input, one call, structured output, deterministic handling) applied to a different output type.
 
-Adopting LangChain now would still buy nothing this path uses, and it would cost two things we want in plain, tested code we own:
+The existing implementation retains two responsibilities in directly tested application code:
 
 - The safety gate. `routeProposal` is what keeps a low-confidence or mutating proposal from auto-executing. That policy belongs in an audited pure function, not inside a framework's agent executor.
 - The privacy edge. The "evidence must cite an allowed stat ID, else drop" rule in `validateProposalCandidate` enforces the no-raw-data-leak boundary at the output. A generic output parser would not scope that for us.
