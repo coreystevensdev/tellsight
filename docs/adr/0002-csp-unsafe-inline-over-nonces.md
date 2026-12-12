@@ -28,7 +28,7 @@ Keep `'unsafe-inline'` in `script-src`. Do not migrate to nonces.
 
 The directive is not load-bearing on its own, and the things an injected script would need next are already removed:
 
-- `connect-src 'self'` (plus the Sentry origin when a DSN is set) blocks exfiltration to another origin
+- `connect-src 'self'` (plus the Sentry origin when a DSN is set) restricts network requests to permitted origins
 - `form-action 'self'` blocks posting the page somewhere else
 - `base-uri 'none'` blocks rewriting every relative URL on the page
 - `object-src 'none'` and `frame-ancestors 'none'` close the plugin and framing paths
@@ -43,9 +43,9 @@ An injected inline script would execute. The policy narrows what it can do rathe
 
 The nonce migration is a known quantity if it is ever wanted. It needs a shared `csp(nonce)` builder, the CSP set on both the request headers (Next reads the nonce from there to stamp its own tags) and the response, `'strict-dynamic'` in `script-src` so the 17 external chunks still load, and the matcher widened with an exclusion regex. `proxy.ts` already routes every exit through a `finish()` helper, so the response header is one line rather than one per branch.
 
-There is a failure mode worth naming, because it produces something worse than the current state. A nonce policy that is wired up wrong fails loudly: the nonce in the header does not match the one on the tag, browsers block the framework's own scripts, and the page is blank. The tempting repair is to add `'unsafe-inline'` back alongside the nonce, at which point browsers ignore the nonce entirely and the policy is exactly as permissive as it is today while looking hardened. If this migration is attempted, that is the outcome to watch for.
+There is a failure mode worth naming, because it produces something worse than the current state. A nonce policy that is wired up wrong fails loudly: the nonce in the header does not match the one on the tag, browsers block the framework's own scripts, and the page is blank. An attempted fallback is to add `'unsafe-inline'` back alongside the nonce, which does not provide a reliable fallback: modern browsers ignore unsafe-inline when a valid nonce or hash is present and browser behavior must be verified rather than assuming the fallback works. If this migration is attempted, that is the outcome to watch for.
 
-Nothing in the test suite can confirm a nonce matched. A mismatch is a blank page in a real browser, so verification is browser-only and the E2E job is the only thing that would catch it.
+The existing configuration tests do not confirm that a nonce matches a rendered script. A mismatch is a blank page in a real browser, so verification is browser-only and the E2E job is the only thing that would catch it.
 
 Revisit this if any of the following change: the app starts injecting HTML it did not author, `connect-src` has to widen to third-party origins, the static-rendering count drops far enough that the per-request cost stops mattering, or Next.js gains a way to apply a nonce without routing every request through middleware.
 
@@ -65,7 +65,7 @@ connect-src 'self' https://{production|sandbox}.plaid.com
 
 None of that was avoidable. Plaid Link is the only way to connect a bank account, since Plaid will not let a server collect bank credentials, and their documentation requires the SDK be "loaded directly from the CDN, not bundled or hosted". Self-hosting the script, which would have spared `script-src`, is explicitly unsupported. `frame-src` is new: Link renders in an iframe and without the directive it fell through to `default-src 'self'` and was blocked.
 
-**Why the original decision still stands.** The reasoning above treats `connect-src 'self'` as the compensating control for a knowingly weak `script-src`: an injected script runs, but it has nowhere to send anything. That argument degrades rather than collapses, because the two new destinations are Plaid's own authenticated API. An injected script can now reach them, and gains very little by doing so: every Plaid endpoint authenticates per request with a `client_id` and `secret` in the body, so data posted there is not retrievable without an attacker's own Plaid account, and Plaid is not a storage service an attacker can read back out of. The hole is a named, authenticated third party rather than a general exfiltration channel, which is a materially different thing from a wildcard or a CDN with attacker-writable paths.
+**Why the original decision still stands.** The reasoning above treats `connect-src 'self'` as the compensating control for a knowingly weak `script-src`: an injected script runs, but its network destinations are restricted. That argument degrades rather than collapses, because the two new destinations are Plaid's own authenticated API. An injected script can now reach them, and gains very little by doing so: every Plaid endpoint authenticates per request with a `client_id` and `secret` in the body, so data posted there is not retrievable without an attacker's own Plaid account, and Plaid is not a storage service an attacker can read back out of. The hole is a named, authenticated third party rather than a general exfiltration channel, which is a materially different thing from a wildcard or a CDN with attacker-writable paths.
 
 What this does mean is that the compensating control is now scoped rather than absolute, and the next widening should not get the same easy answer. A third-party origin that will echo content back, accept arbitrary paths, or store without authentication would break the argument rather than bend it.
 
