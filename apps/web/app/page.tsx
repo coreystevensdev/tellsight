@@ -236,7 +236,8 @@ export default function LandingPage() {
                 pipeline and scores faithfulness and completeness. Last
                 measured run: 0.943 faithfulness across 87 samples and 1.00
                 completeness, graded by a third model so neither candidate
-                grades itself. It once flagged a summary for the banned phrase
+                grades itself. That run used prompt version v2.1; the current
+                v2.4 prompt has not been scored this way yet. It once flagged a summary for the banned phrase
                 &quot;you need to&quot;, which turned out to be a false positive
                 on &quot;what you need to break even&quot;; the fix went into
                 the matcher production uses, not a second copy living in the eval.
