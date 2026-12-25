@@ -110,9 +110,12 @@ function cookies(request: NextRequest): string {
 // caller on the end of this list, and adding our own address would push the
 // value Express reads one position further out. Express is set to trust a
 // single hop, so a caller-supplied prefix stays ignored.
+//
+// Origin goes with it so the API's origin check sees what the browser sent.
 export function forwardedFor(request: NextRequest): Record<string, string> {
   const xff = request.headers.get('x-forwarded-for');
-  return xff ? { 'x-forwarded-for': xff } : {};
+  const origin = request.headers.get('origin');
+  return { ...(xff ? { 'x-forwarded-for': xff } : {}), ...(origin ? { origin } : {}) };
 }
 
 export function forwardedHeaders(
