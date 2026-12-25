@@ -14,6 +14,7 @@ import {
 } from './config.js';
 import { logger, logSerializers } from './lib/logger.js';
 import { correlationId } from './middleware/correlationId.js';
+import { originCheck } from './middleware/originCheck.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { rateLimitPublic } from './middleware/rateLimiter.js';
 import healthRouter from './routes/health.js';
@@ -131,6 +132,7 @@ app.use(stripeWebhookRouter);
 app.use(resendWebhookRouter);
 app.use(express.json({ limit: '10mb' }));
 app.use(cookieParser());
+app.use(originCheck);
 app.use(
   pinoHttp({
     logger,
