@@ -23,17 +23,17 @@ import {
 
 const ACKNOWLEDGED: Acknowledgement[] = [
   {
-    module: 'picomatch',
-    reviewed: '2026-11-17',
+    module: 'domutils',
+    reviewed: '2026-12-25',
     reason:
-      'ReDoS through single-branch repeated extglobs, reached only via ' +
-      'apps/web > @sentry/nextjs > @rollup/plugin-commonjs > picomatch. That is bundler ' +
-      'tooling: it matches glob patterns written in this repo at build time, never a ' +
-      'string from a request, so there is no attacker-controlled input to the matcher. ' +
-      'An override cannot help either, since the advisory reports no patched version.',
+      'CPU and memory blowups in removeSubsets() and getFeed(), reached only via ' +
+      'apps/api > @react-email/render > html-to-text > htmlparser2 > domutils. ' +
+      'html-to-text runs only for plainText renders, which this app never asks for, ' +
+      'and it calls parseDocument, not the feed or subset helpers. The fix is in ' +
+      'domutils 4, and forcing it means moving htmlparser2 two majors under html-to-text.',
     revisit:
-      'when a patched picomatch ships, or if picomatch ever appears on a runtime path ' +
-      'rather than under a bundler plugin',
+      'when html-to-text moves to htmlparser2 12, or if anything here renders plainText ' +
+      'or imports domutils or htmlparser2 directly',
   },
 ];
 
