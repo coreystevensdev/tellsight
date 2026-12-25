@@ -176,7 +176,7 @@ export function QaAskBox({
         </div>
       )}
 
-      <div className="flex gap-2">
+      <div className="relative flex gap-2">
         <label htmlFor={inputId} className="sr-only">
           Ask a question about your data
         </label>
