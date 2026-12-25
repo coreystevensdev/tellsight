@@ -135,7 +135,7 @@ The repository reports 6,369 test executions, including mobile browser tests run
 
 | Evaluation | Reported result |
 | --- | --- |
-| Summary faithfulness | 0.943 across 87 samples |
+| Summary faithfulness | 0.943 across 87 samples (3 test datasets, prompt v2.1; the current v2.4 prompt has not been scored) |
 | Summary completeness | 1.00 |
 | Q&A accuracy | 1.00 across 8 fixtures |
 | Proposal routing precision | 0.80 (4 of 5 approval fixtures) |
@@ -162,7 +162,7 @@ The following list is fifteen named gaps. See [engineering notes](docs/readme-en
 - **Connector availability.** Bank feed credentials are not configured in the public deployment.
 - **Chart rendering.** Rendering is serialized to one concurrent render per process.
 - **Expired proposals.** Digest recovery covers a limited 28-day lookback.
-- **Agent direction and time windows.** Direction is modelled four different ways and eleven of the fifteen carry no direction field. Direction and time-window validation remain limited.
+- **Agent direction and time windows.** Checks that a proposal's wording matches which way a figure moved are incomplete: statistics have direction modelled four different ways, and eleven of the fifteen carry no direction field. Time-window validation is also limited.
 - **Streaming validation.** Directive language can reach the browser before validation; digest and alert emails use separate calls.
 - **Numeric validation.** Approximate figure matching does not guarantee factual accuracy.
 - **Insight quality.** The deployed prompt missed the actionable insight criterion in 7 of 155 generations (4.5%, 95% CI 2.2–9.0%).
