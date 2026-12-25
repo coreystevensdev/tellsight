@@ -280,6 +280,13 @@ describe('upstreamSignal', () => {
 // req.ip the web container for the whole app, so one visitor clicking around
 // the integrations page could 429 everyone.
 describe('forwardedFor', () => {
+  it('passes the browser Origin through for the API origin check', () => {
+    const req = new NextRequest('http://localhost/api/whatever', {
+      headers: { origin: 'https://app.example.com' },
+    });
+    expect(forwardedFor(req)).toEqual({ origin: 'https://app.example.com' });
+  });
+
   it('passes the header through unchanged so the appended caller stays last', () => {
     const req = new NextRequest('http://localhost/api/whatever', {
       headers: { 'x-forwarded-for': '9.9.9.9, 203.0.113.7' },
