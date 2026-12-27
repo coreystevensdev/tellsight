@@ -4,6 +4,7 @@ export {
   generateRefreshToken,
   createTokenPair,
   rotateRefreshToken,
+  endSession,
 } from './tokens.js';
 
 export {

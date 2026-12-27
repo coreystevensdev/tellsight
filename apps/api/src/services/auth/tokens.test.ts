@@ -31,7 +31,7 @@ vi.mock('../../db/queries/userOrgs.js', () => ({
 
 vi.mock('../../lib/db.js', () => ({
   db: {},
-  dbAdmin: {},
+  dbAdmin: { transaction: (run: (tx: object) => unknown) => run({}) },
 }));
 
 vi.mock('../../config.js', () => ({
@@ -49,12 +49,14 @@ vi.mock('../../lib/logger.js', () => ({
   },
 }));
 
+const { env } = await import('../../config.js');
 const {
   signAccessToken,
   verifyAccessToken,
   generateRefreshToken,
   createTokenPair,
   rotateRefreshToken,
+  endSession,
 } = await import('./tokens.js');
 
 describe('tokenService', () => {
@@ -216,51 +218,83 @@ describe('tokenService', () => {
     });
   });
 
+  // tokens.integration.test.ts covers repeats, races and theft against Postgres.
+  // These cover the branches around it.
   describe('rotateRefreshToken', () => {
+    const live = { revokedAt: null, expiresAt: new Date(Date.now() + 86_400_000) };
+
+    function belongsToTheOrg() {
+      mockFindUserById.mockResolvedValueOnce({ id: 1, isPlatformAdmin: false });
+      mockGetUserOrgs.mockResolvedValueOnce([{ orgId: 10, role: 'owner', org: { id: 10 } }]);
+    }
+
     it('revokes old token and creates new pair', async () => {
-      const existing = { id: 5, userId: 1, orgId: 10 };
+      const existing = { id: 5, userId: 1, orgId: 10, ...live };
       const user = { id: 1, isPlatformAdmin: false };
       const memberships = [{ orgId: 10, role: 'owner', org: { id: 10 } }];
 
-      mockFindByHash.mockResolvedValueOnce(existing);
+      mockFindAnyByHash.mockResolvedValueOnce(existing);
       mockRevokeToken.mockResolvedValueOnce({ ...existing, revokedAt: new Date() });
       mockFindUserById.mockResolvedValueOnce(user);
       mockGetUserOrgs.mockResolvedValueOnce(memberships);
-      mockCreateRefreshToken.mockResolvedValueOnce({ id: 6 });
 
       const result = await rotateRefreshToken('a'.repeat(64));
 
       expect(mockRevokeToken).toHaveBeenCalledWith(5, expect.anything());
       expect(result.accessToken).toBeDefined();
-      expect(result.refreshToken).toBeDefined();
+      expect(mockCreateRefreshToken).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tokenHash: createHash('sha256').update(result.refreshToken).digest('hex'),
+          userId: 1,
+          orgId: 10,
+        }),
+        expect.anything(),
+      );
       expect(result.userId).toBe(1);
       expect(result.orgId).toBe(10);
     });
 
-    it('does not revoke any session when it loses the race to revoke a live token', async () => {
-      // findByHash saw the token live, so this is not reuse. The conditional
-      // update then returned nothing, meaning a sibling request spent it in
-      // between. Logging the user out here is the DW-216 defect.
-      mockFindByHash.mockResolvedValueOnce({ id: 5, userId: 42, orgId: 10 });
+    // Without the secret in it, anyone holding a spent token could work out the
+    // live one that replaced it.
+    it('derives a different successor under a different server secret', async () => {
+      const successor = async () => {
+        mockFindAnyByHash.mockResolvedValueOnce({ id: 5, userId: 1, orgId: 10, ...live });
+        mockRevokeToken.mockResolvedValueOnce({});
+        belongsToTheOrg();
+        return (await rotateRefreshToken('a'.repeat(64))).refreshToken;
+      };
+      const secret = env.JWT_SECRET;
+      const original = await successor();
+
+      env.JWT_SECRET = 'some-other-secret-that-is-at-least-32-characters';
+      const elsewhere = await successor().finally(() => { env.JWT_SECRET = secret; });
+
+      expect(elsewhere).not.toBe(original);
+    });
+
+    it('does not revoke any session when the token is signed out mid-request', async () => {
+      // The token read as live, the conditional update then matched nothing, and
+      // no successor exists. That is a logout getting in between, not reuse.
+      mockFindAnyByHash.mockResolvedValueOnce({ id: 5, userId: 42, orgId: 10, ...live });
+      belongsToTheOrg();
       mockRevokeToken.mockResolvedValueOnce(undefined);
 
       await expect(rotateRefreshToken('a'.repeat(64))).rejects.toThrow(RefreshRaceError);
       expect(mockRevokeAllForUser).not.toHaveBeenCalled();
     });
 
-    it('mints nothing when it loses the race, so no second successor exists', async () => {
-      // Before the conditional update, both racers revoked unconditionally and
-      // both minted, leaving two live tokens descended from one.
-      mockFindByHash.mockResolvedValueOnce({ id: 5, userId: 42, orgId: 10 });
+    it('mints nothing for a token signed out mid-request', async () => {
+      mockFindAnyByHash.mockResolvedValueOnce({ id: 5, userId: 42, orgId: 10, ...live });
+      belongsToTheOrg();
       mockRevokeToken.mockResolvedValueOnce(undefined);
 
       await expect(rotateRefreshToken('a'.repeat(64))).rejects.toThrow(RefreshRaceError);
       expect(mockCreateRefreshToken).not.toHaveBeenCalled();
-      expect(mockFindUserById).not.toHaveBeenCalled();
     });
 
-    it('answers the race with 409 and not 401, so the client does not read it as a dead session', async () => {
-      mockFindByHash.mockResolvedValueOnce({ id: 5, userId: 42, orgId: 10 });
+    it('answers that with 409 and not 401, which would clear the cookies', async () => {
+      mockFindAnyByHash.mockResolvedValueOnce({ id: 5, userId: 42, orgId: 10, ...live });
+      belongsToTheOrg();
       mockRevokeToken.mockResolvedValueOnce(undefined);
 
       await expect(rotateRefreshToken('a'.repeat(64))).rejects.toMatchObject({
@@ -270,7 +304,6 @@ describe('tokenService', () => {
     });
 
     it('throws AuthenticationError when token not found and not revoked', async () => {
-      mockFindByHash.mockResolvedValueOnce(null);
       mockFindAnyByHash.mockResolvedValueOnce(null);
 
       await expect(rotateRefreshToken('nonexistent')).rejects.toThrow(
@@ -279,15 +312,15 @@ describe('tokenService', () => {
       expect(mockRevokeAllForUser).not.toHaveBeenCalled();
     });
 
-    it('revokes all user tokens when a revoked token is replayed (reuse detection)', async () => {
-      mockFindByHash.mockResolvedValueOnce(null);
+    it('revokes all user tokens when a spent token is replayed (reuse detection)', async () => {
       mockFindAnyByHash.mockResolvedValueOnce({
         id: 5,
         userId: 42,
         orgId: 10,
-        revokedAt: new Date(),
+        ...live,
+        revokedAt: new Date(Date.now() - 60_000),
       });
-      mockRevokeAllForUser.mockResolvedValueOnce(undefined);
+      mockFindAnyByHash.mockResolvedValueOnce({ id: 6 });
 
       await expect(rotateRefreshToken('a'.repeat(64))).rejects.toThrow(
         'Invalid refresh token',
@@ -296,8 +329,7 @@ describe('tokenService', () => {
     });
 
     it('throws AuthenticationError when user not found', async () => {
-      mockFindByHash.mockResolvedValueOnce({ id: 5, userId: 999, orgId: 10 });
-      mockRevokeToken.mockResolvedValueOnce({});
+      mockFindAnyByHash.mockResolvedValueOnce({ id: 5, userId: 999, orgId: 10, ...live });
       mockFindUserById.mockResolvedValueOnce(null);
 
       await expect(rotateRefreshToken('a'.repeat(64))).rejects.toThrow('User not found');
@@ -308,16 +340,15 @@ describe('tokenService', () => {
     // with the token bound to the second one can. Getting this wrong hands a
     // member of org A the role they hold in some other org, on every refresh.
     it('takes the role from the membership matching the token org, not the first one', async () => {
-      const existing = { id: 5, userId: 1, orgId: 20 };
+      const existing = { id: 5, userId: 1, orgId: 20, ...live };
 
-      mockFindByHash.mockResolvedValueOnce(existing);
+      mockFindAnyByHash.mockResolvedValueOnce(existing);
       mockRevokeToken.mockResolvedValueOnce({ ...existing, revokedAt: new Date() });
       mockFindUserById.mockResolvedValueOnce({ id: 1, isPlatformAdmin: false });
       mockGetUserOrgs.mockResolvedValueOnce([
         { orgId: 10, role: 'owner', org: { id: 10 } },
         { orgId: 20, role: 'member', org: { id: 20 } },
       ]);
-      mockCreateRefreshToken.mockResolvedValueOnce({ id: 6 });
 
       const result = await rotateRefreshToken('a'.repeat(64));
 
@@ -332,8 +363,7 @@ describe('tokenService', () => {
     // not prove the org is checked. This one has memberships that simply do not
     // include the token's org.
     it('refuses to rotate when the user belongs to other orgs but not this one', async () => {
-      mockFindByHash.mockResolvedValueOnce({ id: 5, userId: 1, orgId: 99 });
-      mockRevokeToken.mockResolvedValueOnce({});
+      mockFindAnyByHash.mockResolvedValueOnce({ id: 5, userId: 1, orgId: 99, ...live });
       mockFindUserById.mockResolvedValueOnce({ id: 1, isPlatformAdmin: false });
       mockGetUserOrgs.mockResolvedValueOnce([{ orgId: 10, role: 'owner', org: { id: 10 } }]);
 
@@ -343,14 +373,24 @@ describe('tokenService', () => {
     });
 
     it('throws AuthenticationError when membership not found', async () => {
-      mockFindByHash.mockResolvedValueOnce({ id: 5, userId: 1, orgId: 10 });
-      mockRevokeToken.mockResolvedValueOnce({});
+      mockFindAnyByHash.mockResolvedValueOnce({ id: 5, userId: 1, orgId: 10, ...live });
       mockFindUserById.mockResolvedValueOnce({ id: 1, isPlatformAdmin: false });
       mockGetUserOrgs.mockResolvedValueOnce([]);
 
       await expect(rotateRefreshToken('a'.repeat(64))).rejects.toThrow(
         'Organization membership not found',
       );
+    });
+  });
+
+  describe('endSession', () => {
+    // Following every renewal since would let one logout with an old token run
+    // thousands of queries.
+    it('does not follow a token spent long ago', async () => {
+      mockFindAnyByHash.mockResolvedValueOnce({ id: 5, revokedAt: new Date(Date.now() - 60_000) });
+
+      expect(await endSession('a'.repeat(64))).toBeUndefined();
+      expect(mockFindAnyByHash).toHaveBeenCalledOnce();
     });
   });
 });

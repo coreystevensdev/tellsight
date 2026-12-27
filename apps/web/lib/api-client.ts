@@ -30,21 +30,18 @@ async function postRefresh(): Promise<boolean> {
       method: 'POST',
       credentials: 'include',
     });
-    // 409 is REFRESH_RACE: another tab rotated the same token a moment ago and
-    // its Set-Cookie has landed in the jar this request shares. The session is
-    // usable, so report success and let the caller retry the original request.
-    // Not retried here, because retrying would present the token the winner
-    // just revoked, and that is the reuse path that logs every device out.
+    // 409 is REFRESH_RACE: the token was replaced or signed out seconds ago, so
+    // another tab may have put newer cookies in the jar by now. Report success and
+    // let the caller retry the original request once with whatever is there.
     return response.ok || response.status === 409;
   } catch {
     return false;
   }
 }
 
-// The refresh token rotates on every use, so concurrent 401s have to share one
-// in-flight refresh or the losers present an already-rotated token and get logged
-// out. The dedup lives here rather than in apiClient() because SSE and XHR callers
-// need the same flow and can't route through apiClient().
+// Concurrent 401s share one in-flight refresh, so a page full of requests spends
+// one of the ten a minute allows. The dedup lives here rather than in apiClient()
+// because SSE and XHR callers need the same flow and can't route through it.
 export function attemptRefresh(): Promise<boolean> {
   if (!refreshPromise) {
     refreshPromise = postRefresh().finally(() => {
