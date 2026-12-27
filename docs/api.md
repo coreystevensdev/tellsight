@@ -158,7 +158,7 @@ every device.
 Calling a protected route with no jar:
 
 ```json
-{"error":{"code":"AUTHENTICATION_REQUIRED","message":"Missing access token"}}
+{"error":{"code":"AUTHENTICATION_REQUIRED","message":"You're signed out. Sign in and try again."}}
 ```
 
 ## Datasets

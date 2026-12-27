@@ -72,18 +72,20 @@ describe('authMiddleware', () => {
     expect(mockVerifyAccessToken).toHaveBeenCalledWith('valid-jwt');
   });
 
-  it('returns 401 when access_token cookie is missing', async () => {
+  // About 40 places in the app print this message as it stands.
+  it('returns 401 when access_token cookie is missing, in words a reader can act on', async () => {
     const res = await fetch(`${baseUrl}/protected`);
-    const body = (await res.json()) as { error: { code: string } };
+    const body = (await res.json()) as { error: { code: string; message: string } };
 
     expect(res.status).toBe(401);
     expect(body.error.code).toBe('AUTHENTICATION_REQUIRED');
+    expect(body.error.message).toBe("You're signed out. Sign in and try again.");
     expect(mockVerifyAccessToken).not.toHaveBeenCalled();
   });
 
   it('returns 401 when token is expired', async () => {
     mockVerifyAccessToken.mockRejectedValueOnce(
-      new (await import('../lib/appError.js')).AuthenticationError('Invalid or expired access token'),
+      new (await import('../lib/appError.js')).AuthenticationError(),
     );
 
     const res = await fetch(`${baseUrl}/protected`, {
@@ -97,7 +99,7 @@ describe('authMiddleware', () => {
 
   it('returns 401 when token is malformed', async () => {
     mockVerifyAccessToken.mockRejectedValueOnce(
-      new (await import('../lib/appError.js')).AuthenticationError('Invalid or expired access token'),
+      new (await import('../lib/appError.js')).AuthenticationError(),
     );
 
     const res = await fetch(`${baseUrl}/protected`, {
