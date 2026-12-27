@@ -27,6 +27,7 @@ import { publicAlertMuteRouter } from './routes/alertMute.js';
 import { alertTrackingRouter } from './routes/alertTracking.js';
 import protectedRouter from './routes/protected.js';
 import dashboardRouter from './routes/dashboard.js';
+import { publicCitationRouter } from './routes/aiSummary.js';
 import { stripeWebhookRouter } from './routes/stripeWebhook.js';
 import { resendWebhookRouter } from './routes/resendWebhook.js';
 import { integrationsCallbackRouter } from './routes/integrations.js';
@@ -161,6 +162,7 @@ app.use(alertTrackingRouter);
 // defense, no rate limiter needed on top of it.
 app.use(publicAlertMuteRouter);
 app.use(rateLimitPublic, dashboardRouter);
+app.use('/ai-summaries', rateLimitPublic, publicCitationRouter);
 app.use(rateLimitPublic, protectedRouter);
 setupExpressErrorHandler(app);
 app.use(errorHandler);

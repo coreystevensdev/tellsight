@@ -62,6 +62,23 @@ test.describe('Dashboard', () => {
 
     expect(prose.length - chrome.length).toBeGreaterThanOrEqual(200);
   });
+
+  // These routes used to need a session the demo doesn't have, so every mark
+  // opened a sheet that said "Missing access token".
+  test('a signed-out visitor can open the numbers behind the summary', async ({ page }) => {
+    await page.goto('/dashboard');
+
+    const summary = page.locator('[aria-label="AI business summary"]');
+    await summary.getByRole('button', { name: /^Show how/ }).first().click({ timeout: 15_000 });
+
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.locator('dl')).toBeVisible();
+    await sheet.getByRole('button', { name: 'View source rows' }).click();
+
+    await expect(sheet.getByText(/^\d+ rows?$/)).toBeVisible();
+    await expect(sheet.getByRole('cell', { name: /^\$/ }).first()).toBeVisible();
+    await expect(sheet.getByText('Something look wrong?')).toHaveCount(0);
+  });
 });
 
 test.afterAll(async () => {

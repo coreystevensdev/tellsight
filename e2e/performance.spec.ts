@@ -194,7 +194,7 @@ test.describe('Performance NFRs', () => {
     expect(datasetId, 'no seed dataset in the database, so seeding is broken').toBeTruthy();
 
     const created = await authed.request.post('/api/shares', { data: { datasetId } });
-    // seed.ts catches a failed live Claude call and inserts FALLBACK_SEED_SUMMARY,
+    // seed.ts catches a failed live Claude call and stores its sample summary,
     // which is exactly what CI's dummy key produces, so there is always a cached
     // summary to share. Skipping on its absence hid a broken seed.
     expect(

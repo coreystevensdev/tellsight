@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 import { z } from 'zod';
 
-import { ANALYTICS_EVENTS, AI_MONTHLY_QUOTA } from 'shared/constants';
+import { ANALYTICS_EVENTS, AI_MONTHLY_QUOTA, AUTH } from 'shared/constants';
 import type { SubscriptionTier, SourceRow } from 'shared/types';
 import { requireUser } from '../lib/requireUser.js';
 import { subscriptionGate } from '../middleware/subscriptionGate.js';
@@ -83,9 +83,7 @@ aiSummaryRouter.get('/:datasetId/latest', async (req, res: Response) => {
 // id. A stale id (valid when the summary was cached, expired since, e.g.
 // cashAsOfDate aged past 180 days) 404s the same as an id that never
 // existed, the route has no way to tell the two apart without extra state.
-aiSummaryRouter.get('/:datasetId/stats/:statId', rateLimitDashboardCompute, async (req, res: Response) => {
-  const user = requireUser(req);
-  const orgId = user.org_id;
+async function sendStatDetail(req: Request, res: Response, orgId: number, isAdmin: boolean) {
   const rawId = Number(req.params.datasetId);
   const statId = req.params.statId;
 
@@ -96,7 +94,7 @@ aiSummaryRouter.get('/:datasetId/stats/:statId', rateLimitDashboardCompute, asyn
     throw new ValidationError('Invalid statId');
   }
 
-  const resolution = await resolveCitedStatOrNotFound(res, orgId, user.isAdmin, rawId, statId);
+  const resolution = await resolveCitedStatOrNotFound(res, orgId, isAdmin, rawId, statId);
   if (!resolution) {
     statCitationTotal.inc({ outcome: 'not_found' });
     return;
@@ -115,7 +113,7 @@ aiSummaryRouter.get('/:datasetId/stats/:statId', rateLimitDashboardCompute, asyn
       belowSampleFloor,
     },
   });
-});
+}
 
 // Row-level evidence behind a resolved stat, paginated in memory: the row
 // set is already fetched in full by resolveCitedStatOrNotFound, so a second
@@ -123,9 +121,7 @@ aiSummaryRouter.get('/:datasetId/stats/:statId', rateLimitDashboardCompute, asyn
 // is bounded per category/window for most stat types; an overall-scope
 // total/average is the one case that legitimately spans every row, still
 // capped per response by `limit`/`offset` like any other citation.
-aiSummaryRouter.get('/:datasetId/stats/:statId/rows', rateLimitDashboardCompute, async (req, res: Response) => {
-  const user = requireUser(req);
-  const orgId = user.org_id;
+async function sendSourceRows(req: Request, res: Response, orgId: number, isAdmin: boolean) {
   const rawId = Number(req.params.datasetId);
   const statId = req.params.statId;
 
@@ -142,7 +138,7 @@ aiSummaryRouter.get('/:datasetId/stats/:statId/rows', rateLimitDashboardCompute,
   }
   const { limit, offset } = parsedQuery.data;
 
-  const resolution = await resolveCitedStatOrNotFound(res, orgId, user.isAdmin, rawId, statId);
+  const resolution = await resolveCitedStatOrNotFound(res, orgId, isAdmin, rawId, statId);
   if (!resolution) return;
   const { rows, stat } = resolution;
 
@@ -164,6 +160,37 @@ aiSummaryRouter.get('/:datasetId/stats/:statId/rows', rateLimitDashboardCompute,
     data,
     meta: { total, pagination: { page, pageSize: limit, totalPages } },
   });
+}
+
+aiSummaryRouter.get('/:datasetId/stats/:statId', rateLimitDashboardCompute, async (req, res) => {
+  const user = requireUser(req);
+  await sendStatDetail(req, res, user.org_id, user.isAdmin);
+});
+
+aiSummaryRouter.get('/:datasetId/stats/:statId/rows', rateLimitDashboardCompute, async (req, res) => {
+  const user = requireUser(req);
+  await sendSourceRows(req, res, user.org_id, user.isAdmin);
+});
+
+// The signed-out dashboard shows the demo org's summary, so its citations have
+// to open without a session. The org is pinned, never read from the request:
+// another org's dataset id finds no rows and gets the 404.
+export const publicCitationRouter = Router();
+
+// A session cookie, even a lapsed one, belongs to the signed-in route, whose 401
+// is what tells the browser to refresh.
+publicCitationRouter.use((req, _res, next) => {
+  const { ACCESS_TOKEN, REFRESH_TOKEN } = AUTH.COOKIE_NAMES;
+  const hasSession = req.cookies?.[ACCESS_TOKEN] || req.cookies?.[REFRESH_TOKEN];
+  next(hasSession ? 'router' : undefined);
+});
+
+publicCitationRouter.get('/:datasetId/stats/:statId', async (req, res) => {
+  await sendStatDetail(req, res, await orgsQueries.getSeedOrgId(), false);
+});
+
+publicCitationRouter.get('/:datasetId/stats/:statId/rows', async (req, res) => {
+  await sendSourceRows(req, res, await orgsQueries.getSeedOrgId(), false);
 });
 
 aiSummaryRouter.get('/:datasetId', subscriptionGate, async (req, res: Response) => {

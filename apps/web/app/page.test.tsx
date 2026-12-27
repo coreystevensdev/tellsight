@@ -22,10 +22,23 @@ describe('LandingPage', () => {
     const storyHeadings = screen.getAllByRole('heading', { level: 2 });
     expect(storyHeadings.map((heading) => heading.textContent)).toEqual([
       'Ask it directly, instead of hunting through charts.',
-      'Every figure opens up.',
+      'You can check the math.',
       "It also watches for what you'd otherwise miss.",
       'It arrives whether or not you log in.',
-      'Your raw numbers never reach the AI.',
+      'Claude gets the results, not your spreadsheet.',
     ]);
+  });
+
+  // The API's prompt tests hold these three to what assembly.ts prints.
+  it('names the single details that can still reach Claude', () => {
+    render(<LandingPage />);
+
+    const privacy = screen
+      .getByRole('heading', { name: 'Claude gets the results, not your spreadsheet.' })
+      .closest('section');
+
+    expect(privacy).toHaveTextContent('the amount, category and month of an unusual payment');
+    expect(privacy).toHaveTextContent('the smallest and largest amounts in a category');
+    expect(privacy).toHaveTextContent('the name of your biggest customer');
   });
 });

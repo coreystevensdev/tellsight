@@ -1,7 +1,7 @@
 # Tellsight
 
 [![CI](https://github.com/coreystevensdev/tellsight/actions/workflows/ci.yml/badge.svg)](https://github.com/coreystevensdev/tellsight/actions/workflows/ci.yml)
-<img src="https://img.shields.io/badge/tests-6%2C369-brightgreen" alt="6,369 tests">
+<img src="https://img.shields.io/badge/tests-6%2C401-brightgreen" alt="6,401 tests">
 
 Tellsight shows a small business where its money goes, then explains what changed in plain English.
 
@@ -20,7 +20,7 @@ A report can tell an owner that sales are up 8% and profit margin is down 3%. It
 
 ## Solution
 
-Upload a spreadsheet saved as CSV, or connect QuickBooks, Xero, Shopify or Square. Ordinary code does the math first: totals, trends, unusual amounts and changes from last year. Claude then explains the results that matter most. Once you sign in, small marks in the text open the numbers and records behind a statement.
+Upload a spreadsheet saved as CSV, or connect QuickBooks, Xero, Shopify or Square. Ordinary code does the math first: totals, trends, unusual amounts and changes from last year. Claude then explains the results that matter most. Small marks in the text open the numbers and records behind a statement.
 
 Claude gets those results and your business profile, not your full records. They can still include single unusual amounts and the name of your biggest customer.
 
@@ -75,7 +75,7 @@ cp .env.example .env
 docker compose up   # then open http://localhost:3000
 ```
 
-It starts with the sample cafe, so you can look around without an API key. Without one, the analysis is fixed text that doesn't match the charts.
+It starts with the sample cafe, so you can look around without an API key. Without one, the analysis is sample text filled in from the cafe's figures.
 
 ## Testing
 

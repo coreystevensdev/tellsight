@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import type { StatCorrection } from 'shared/types';
 
+import { apiClient } from '@/lib/api-client';
 import { useResource } from './useResource';
 
 export type StatCorrectionsStatus = 'idle' | 'loading' | 'error' | 'done';
@@ -25,10 +26,8 @@ export function useStatCorrections(datasetId: number | null, statId: string | nu
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const fetched = useResource(datasetId === null ? null : `stat-corrections:${datasetId}`, async (signal) => {
-    const res = await fetch(`/api/stat-corrections/${datasetId}`, { signal, credentials: 'same-origin' });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body?.error?.message ?? `Request failed (${res.status})`);
-    return (body.data as StatCorrection[]) ?? [];
+    const { data } = await apiClient<StatCorrection[]>(`/stat-corrections/${datasetId}`, { signal });
+    return data;
   });
 
   // Rows this session has submitted, tagged with the dataset they belong to.
@@ -53,16 +52,10 @@ export function useStatCorrections(datasetId: number | null, statId: string | nu
       setSubmitError(null);
 
       try {
-        const res = await fetch('/api/stat-corrections', {
+        const { data: row } = await apiClient<StatCorrection>('/stat-corrections', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
           body: JSON.stringify({ datasetId, statInstanceId: statId, note, appliesGoingForward }),
         });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body?.error?.message ?? `Request failed (${res.status})`);
-
-        const row = body.data as StatCorrection;
         setSubmitted((prev) =>
           prev.datasetId === datasetId ? { datasetId, rows: [row, ...prev.rows] } : { datasetId, rows: [row] },
         );

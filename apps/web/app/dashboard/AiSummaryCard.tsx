@@ -203,6 +203,7 @@ export function AiSummaryCard({
       closeCite={details.closeCite}
       cashHistory={cashHistory}
       cashForecast={cashForecast}
+      hasAuth={hasAuth}
     />
   );
 
