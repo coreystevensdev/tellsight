@@ -14,8 +14,12 @@ export interface CiteBinding {
 // tag's own id attribute, shifting numberIndex and silently dropping the
 // real citation. Matching both alternatives in a single left-to-right walk
 // means a matched <cite> tag is consumed whole and its interior is never
-// independently re-scanned.
-const NUMBER_OR_CITE = new RegExp(`${NUMBER_PATTERN.source}|${citeTagCapture().source}`, 'g');
+// independently re-scanned. A comma written between a number and its tag is
+// taken with the number, so the two still count as touching.
+const NUMBER_OR_CITE = new RegExp(
+  `${NUMBER_PATTERN.source}(?:,(?=<cite))?|${citeTagCapture().source}`,
+  'g',
+);
 
 // Parses the raw summary buffer (tags intact) into paragraph/number-indexed
 // citation bindings. A tag binds to a number only when nothing but

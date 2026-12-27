@@ -933,6 +933,18 @@ describe('AiSummaryCard citation markers', () => {
     );
   });
 
+  it.each([
+    { number: '$12,400', cachedContent: 'Revenue was $12,400<cite id="1:total:_:overall"/>, up on May.' },
+    { number: '1,250%', cachedContent: 'Ad spend grew 1,250%<cite id="1:total:_:overall"/>, up on May.' },
+  ])('labels and colours $number whole, without the comma after it', ({ number, cachedContent }) => {
+    mockUseAiStream.mockReturnValue(defaultHookReturn());
+
+    render(<AiSummaryCard datasetId={1} cachedContent={cachedContent} tier="pro" />);
+
+    const marker = screen.getByRole('button', { name: `Show how ${number} was calculated` });
+    expect(marker.parentElement!.textContent).toBe(number);
+  });
+
   describe('when a chart tag stands alone between two paragraphs', () => {
     const rawText = [
       'Revenue was $5,000<cite id="1:total:Sales:category"/> this month.',
