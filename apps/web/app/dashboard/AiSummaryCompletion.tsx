@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { AI_DISCLAIMER, ANALYTICS_EVENTS } from 'shared/constants';
+import { AI_DISCLAIMER, ANALYTICS_EVENTS, SAMPLE_DISCLAIMER } from 'shared/constants';
 
 import { UpgradeCta } from '@/components/common/UpgradeCta';
 import { trackClientEvent } from '@/lib/analytics';
@@ -10,6 +10,7 @@ import { ShareMenu, type LinkStatus, type ShareStatus } from './ShareMenu';
 import { SummaryText } from './SummaryText';
 
 interface PostCompletionFooterProps {
+  isSample?: boolean;
   onToggleTransparency?: () => void;
   transparencyOpen?: boolean;
   onShare?: () => Promise<void>;
@@ -25,11 +26,16 @@ interface PostCompletionFooterProps {
 
 // Every summary path renders the disclaimer, including the free preview where
 // completion actions are intentionally withheld.
-function AiDisclaimer() {
-  return <p className="mt-3 text-[11px] leading-tight text-muted-foreground">{AI_DISCLAIMER}</p>;
+function Disclaimer({ isSample }: { isSample?: boolean }) {
+  return (
+    <p className="mt-3 text-[11px] leading-tight text-muted-foreground">
+      {isSample ? SAMPLE_DISCLAIMER : AI_DISCLAIMER}
+    </p>
+  );
 }
 
 export function PostCompletionFooter({
+  isSample,
   onToggleTransparency,
   transparencyOpen,
   onShare,
@@ -87,7 +93,7 @@ export function PostCompletionFooter({
           )}
         </div>
       </div>
-      <AiDisclaimer />
+      <Disclaimer isSample={isSample} />
     </div>
   );
 }
@@ -131,7 +137,7 @@ export function FreePreviewOverlay({
         <UpgradeCta variant="overlay" onUpgrade={onUpgrade} />
       </div>
 
-      <AiDisclaimer />
+      <Disclaimer />
     </div>
   );
 }

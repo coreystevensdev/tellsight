@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
+import { AI_DISCLAIMER } from 'shared/constants';
 import { AiSummaryCard, truncateAtWordBoundary } from './AiSummaryCard';
 import { AiSummaryErrorBoundary } from './AiSummaryErrorBoundary';
 
@@ -294,7 +295,31 @@ describe('AiSummaryCard', () => {
 
     render(<AiSummaryCard datasetId={42} />);
 
-    expect(screen.getByText(/not financial advice/i)).toBeTruthy();
+    expect(screen.getByText(AI_DISCLAIMER)).toBeTruthy();
+  });
+
+  it.each([
+    ['sample', 'Sample analysis, not financial advice.'],
+    ['v2.4', AI_DISCLAIMER],
+  ])('says who wrote a stored summary marked %s', (promptVersion, line) => {
+    mockUseAiStream.mockReturnValue(defaultHookReturn());
+
+    render(
+      <AiSummaryCard
+        datasetId={null}
+        cachedContent="Payroll jumped in October."
+        cachedMetadata={{
+          statTypes: ['anomaly'],
+          categoryCount: 1,
+          insightCount: 1,
+          scoringWeights: { novelty: 0, actionability: 0, specificity: 0 },
+          promptVersion,
+          generatedAt: '2026-12-27T00:00:00.000Z',
+        }}
+      />,
+    );
+
+    expect(screen.getAllByText(/not financial advice/i).map((p) => p.textContent)).toEqual([line]);
   });
 
   it('hides PostCompletionFooter in free_preview state', () => {
