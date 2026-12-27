@@ -1,241 +1,139 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { getTableName, type Table } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Mock the standalone DB connection that seed.ts creates.
-// After the CRITICAL-3 fix, ALL queries (including the idempotency check)
-// happen inside the transaction, so mockTx is the only DB interface that matters.
-const mockExecute = vi.fn();
-const mockReturning = vi.fn();
-const mockOnConflictDoNothing = vi.fn(() => ({ returning: mockReturning }));
-const mockValues = vi.fn(() => ({
-  returning: mockReturning,
-  onConflictDoNothing: mockOnConflictDoNothing,
-}));
-const mockInsert = vi.fn(() => ({ values: mockValues }));
-const mockOrgsFindFirst = vi.fn();
-const mockDatasetsFindFirst = vi.fn();
+import { buildSeedRows, SEED_DATASET_NAME } from './seedData.js';
 
-const mockTx = {
-  execute: mockExecute,
-  insert: mockInsert,
+const ORG_ID = 7;
+const DATASET_ID = 42;
+
+const findOrg = vi.fn();
+const findDataset = vi.fn();
+const askClaude = vi.fn();
+const closeConnection = vi.fn();
+
+let inserted: Record<string, unknown>;
+let newRows: Record<string, Array<{ id: number }>>;
+
+// No execute on purpose. The seed's role bypasses row-level security, so a
+// SET LOCAL creeping back in should fail every test here.
+const tx = {
   query: {
-    orgs: { findFirst: mockOrgsFindFirst },
-    datasets: { findFirst: mockDatasetsFindFirst },
+    orgs: { findFirst: findOrg },
+    datasets: { findFirst: findDataset },
   },
+  insert: (table: Table) => ({
+    values(values: unknown) {
+      const name = getTableName(table);
+      inserted[name] = values;
+      const returning = async () => newRows[name] ?? [];
+      return { returning, onConflictDoNothing: () => ({ returning }) };
+    },
+  }),
 };
 
-const mockTransaction = vi.fn(async (fn: (tx: typeof mockTx) => Promise<void>) => fn(mockTx));
-
 vi.mock('drizzle-orm/postgres-js', () => ({
-  drizzle: vi.fn(() => ({
-    transaction: mockTransaction,
-  })),
+  drizzle: () => ({ transaction: (fill: (t: typeof tx) => Promise<void>) => fill(tx) }),
 }));
 
-vi.mock('postgres', () => ({
-  default: vi.fn(() => ({
-    end: vi.fn(),
-  })),
+vi.mock('postgres', () => ({ default: () => ({ end: closeConnection }) }));
+
+vi.mock('@anthropic-ai/sdk', () => ({
+  default: class {
+    messages = { create: askClaude };
+  },
 }));
 
-describe('seed data generation', () => {
+// The prompt code logs, and the real logger wants the whole app's environment.
+vi.mock('../lib/logger.js', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+// seed.ts runs when it's imported and closes its connection once it's done.
+async function runSeed(claudeKey = '') {
+  vi.stubEnv('DATABASE_ADMIN_URL', 'postgres://seed-test');
+  vi.stubEnv('CLAUDE_API_KEY', claudeKey);
+  vi.resetModules();
+  await import('./seed.js');
+  await vi.waitFor(() => expect(closeConnection).toHaveBeenCalled(), { timeout: 5_000 });
+}
+
+describe('seed', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    vi.spyOn(console, 'info').mockReturnValue();
+    vi.spyOn(console, 'warn').mockReturnValue();
+    inserted = {};
+    newRows = { orgs: [{ id: ORG_ID }], users: [{ id: 3 }], datasets: [{ id: DATASET_ID }] };
   });
 
-  describe('buildSeedRows logic', () => {
-    // Replicate the lerp function from seed.ts for validation
-    function lerp(minVal: string, maxVal: string, monthIndex: number): string {
-      const min = parseFloat(minVal);
-      const max = parseFloat(maxVal);
-      const t = monthIndex / 11;
-      return (min + (max - min) * t).toFixed(2);
-    }
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
 
-    function buildSeedRows(orgId: number, datasetId: number) {
-      const months = Array.from({ length: 12 }, (_, i) => i);
-      const rows: Array<{
-        orgId: number;
-        datasetId: number;
-        sourceType: 'csv';
-        category: string;
-        parentCategory: string;
-        date: Date;
-        amount: string;
-        label: string | null;
-      }> = [];
+  it('adds only the owner when the demo already has its data', async () => {
+    findOrg.mockResolvedValue({ id: ORG_ID });
+    findDataset.mockResolvedValue({ id: DATASET_ID });
 
-      for (const m of months) {
-        const date = new Date(Date.UTC(2025, m, 15));
+    await runSeed();
 
-        const revenue = m === 11 ? '28000.00' : lerp('12000.00', '18000.00', m);
-        rows.push({
-          orgId, datasetId, sourceType: 'csv',
-          category: 'Revenue', parentCategory: 'Income',
-          date, amount: revenue, label: null,
-        });
+    expect(Object.keys(inserted)).toEqual(['users', 'user_orgs']);
+  });
 
-        const payroll = m === 9 ? '9200.00' : lerp('5500.00', '6500.00', m);
-        rows.push({
-          orgId, datasetId, sourceType: 'csv',
-          category: 'Payroll', parentCategory: 'Expenses',
-          date, amount: payroll, label: null,
-        });
+  it.each([
+    ['a new database', undefined, [{ id: ORG_ID }]],
+    ['a demo org that has no data', { id: ORG_ID }, []],
+  ])('fills %s', async (_where, existingOrg, insertedOrg) => {
+    findOrg.mockResolvedValue(existingOrg);
+    newRows.orgs = insertedOrg;
 
-        const isQ3 = m >= 6 && m <= 8;
-        const marketing = isQ3
-          ? lerp('200.00', '300.00', m - 6)
-          : lerp('800.00', '1200.00', m);
-        rows.push({
-          orgId, datasetId, sourceType: 'csv',
-          category: 'Marketing', parentCategory: 'Expenses',
-          date, amount: marketing, label: null,
-        });
+    await runSeed();
 
-        rows.push({
-          orgId, datasetId, sourceType: 'csv',
-          category: 'Rent', parentCategory: 'Expenses',
-          date, amount: '3000.00', label: null,
-        });
+    const ids = { orgId: ORG_ID, datasetId: DATASET_ID };
+    const rows = inserted.data_rows as Array<{ category: string; parentCategory: string }>;
+    const plans = inserted.category_plans as Array<{ category: string }>;
+    const spending = rows.filter((r) => r.parentCategory === 'Expenses').map((r) => r.category);
 
-        const supplies = lerp('1500.00', '2500.00', m);
-        rows.push({
-          orgId, datasetId, sourceType: 'csv',
-          category: 'Supplies', parentCategory: 'Expenses',
-          date, amount: supplies, label: null,
-        });
-
-        const utilities = lerp('600.00', '400.00', m);
-        rows.push({
-          orgId, datasetId, sourceType: 'csv',
-          category: 'Utilities', parentCategory: 'Expenses',
-          date, amount: utilities, label: null,
-        });
-      }
-      return rows;
-    }
-
-    it('generates exactly 72 rows (12 months * 6 categories)', () => {
-      const rows = buildSeedRows(1, 1);
-
-      expect(rows).toHaveLength(72);
+    expect(inserted.datasets).toMatchObject({
+      orgId: ORG_ID,
+      name: SEED_DATASET_NAME,
+      isSeedData: true,
     });
+    expect(rows).toHaveLength(buildSeedRows().length);
+    for (const row of rows) expect(row).toMatchObject(ids);
+    expect(new Set(plans.map((p) => p.category))).toEqual(new Set(spending));
+    expect(inserted.ai_summaries).toMatchObject({ ...ids, isSeed: true });
+  });
 
-    it('all amounts are strings, not numbers', () => {
-      const rows = buildSeedRows(1, 1);
+  it.each([
+    ['there is no key', ''],
+    ['the call to Claude fails', 'a-key-that-fails'],
+  ])('stores the sample text when %s', async (_why, claudeKey) => {
+    askClaude.mockRejectedValue(new Error('invalid x-api-key'));
 
-      for (const row of rows) {
-        expect(typeof row.amount).toBe('string');
-        expect(row.amount).toMatch(/^\d+\.\d{2}$/);
-      }
-    });
+    await runSeed(claudeKey);
 
-    it('December revenue is $28,000 (holiday spike anomaly)', () => {
-      const rows = buildSeedRows(1, 1);
-      const decRevenue = rows.find(
-        (r) => r.category === 'Revenue' && r.date.getUTCMonth() === 11,
-      );
-
-      expect(decRevenue?.amount).toBe('28000.00');
-    });
-
-    it('October payroll is $9,200 (unusual ratio anomaly)', () => {
-      const rows = buildSeedRows(1, 1);
-      const octPayroll = rows.find(
-        (r) => r.category === 'Payroll' && r.date.getUTCMonth() === 9,
-      );
-
-      expect(octPayroll?.amount).toBe('9200.00');
-    });
-
-    it('Q3 marketing drops to $200-$300 range', () => {
-      const rows = buildSeedRows(1, 1);
-      const q3Marketing = rows.filter(
-        (r) =>
-          r.category === 'Marketing' &&
-          r.date.getUTCMonth() >= 6 &&
-          r.date.getUTCMonth() <= 8,
-      );
-
-      expect(q3Marketing).toHaveLength(3);
-      for (const row of q3Marketing) {
-        const amount = parseFloat(row.amount);
-        expect(amount).toBeGreaterThanOrEqual(200);
-        expect(amount).toBeLessThanOrEqual(300);
-      }
-    });
-
-    it('all rows have parentCategory set', () => {
-      const rows = buildSeedRows(1, 1);
-
-      for (const row of rows) {
-        expect(row.parentCategory).toBeTruthy();
-      }
-    });
-
-    it('contains all 6 expected categories', () => {
-      const rows = buildSeedRows(1, 1);
-      const categories = new Set(rows.map((r) => r.category));
-
-      expect(categories).toEqual(
-        new Set(['Revenue', 'Payroll', 'Marketing', 'Rent', 'Supplies', 'Utilities']),
-      );
+    expect(askClaude).toHaveBeenCalledTimes(claudeKey ? 1 : 0);
+    expect(inserted.ai_summaries).toMatchObject({
+      content: expect.stringContaining('This is sample text'),
+      promptVersion: 'sample',
     });
   });
 
-  describe('seed idempotency', () => {
-    it('skips insert when seed org + seed dataset already exist inside the transaction', async () => {
-      mockOrgsFindFirst.mockResolvedValueOnce({ id: 1, slug: 'seed-demo' });
-      mockDatasetsFindFirst.mockResolvedValueOnce({ id: 5, orgId: 1, isSeedData: true });
-
-      await mockTransaction(async (tx) => {
-        const existing = await tx.query.orgs.findFirst({});
-        if (existing) {
-          const seedDataset = await tx.query.datasets.findFirst({});
-          if (seedDataset) return;
-        }
-        throw new Error('Should have returned early');
-      });
-
-      expect(mockOrgsFindFirst).toHaveBeenCalledOnce();
-      expect(mockDatasetsFindFirst).toHaveBeenCalledOnce();
-      expect(mockInsert).not.toHaveBeenCalled();
+  it("stores Claude's text when it answers", async () => {
+    askClaude.mockResolvedValue({
+      content: [
+        { type: 'thinking', thinking: 'Payroll stands out.' },
+        { type: 'text', text: 'Payroll jumped in October.' },
+      ],
+      usage: { output_tokens: 9 },
     });
 
-    it('proceeds with insert when org exists but no seed dataset', async () => {
-      mockOrgsFindFirst.mockResolvedValueOnce({ id: 1, slug: 'seed-demo' });
-      mockDatasetsFindFirst.mockResolvedValueOnce(undefined);
-      mockReturning.mockResolvedValue([{ id: 1 }]);
+    await runSeed('a-key-that-works');
 
-      let inserted = false;
-      await mockTransaction(async (tx) => {
-        const existing = await tx.query.orgs.findFirst({});
-        if (existing) {
-          const seedDataset = await tx.query.datasets.findFirst({});
-          if (seedDataset) return;
-        }
-        inserted = true;
-      });
-
-      expect(inserted).toBe(true);
-    });
-  });
-
-  describe('admin role connection', () => {
-    it('no longer calls SET LOCAL, app_admin role has BYPASSRLS', async () => {
-      // With the dual-role pattern, seed.ts connects as app_admin (BYPASSRLS).
-      // Verify that tx.execute is NOT called, no SET LOCAL needed.
-      mockOrgsFindFirst.mockResolvedValueOnce({ id: 1, slug: 'seed-demo' });
-      mockDatasetsFindFirst.mockResolvedValueOnce({ id: 5, orgId: 1, isSeedData: true });
-
-      await mockTransaction(async (tx) => {
-        const existing = await tx.query.orgs.findFirst({});
-        if (existing) {
-          const seedDataset = await tx.query.datasets.findFirst({});
-          if (seedDataset) return;
-        }
-      });
-
-      expect(mockExecute).not.toHaveBeenCalled();
+    expect(inserted.ai_summaries).toMatchObject({
+      content: 'Payroll jumped in October.',
+      promptVersion: expect.stringMatching(/^v/),
     });
   });
 });
