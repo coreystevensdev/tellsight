@@ -386,11 +386,14 @@ describe('tokenService', () => {
   describe('endSession', () => {
     // Following every renewal since would let one logout with an old token run
     // thousands of queries.
-    it('does not follow a token spent long ago', async () => {
-      mockFindAnyByHash.mockResolvedValueOnce({ id: 5, revokedAt: new Date(Date.now() - 60_000) });
+    it('revokes everything for a token spent long ago instead of following it', async () => {
+      mockFindAnyByHash
+        .mockResolvedValueOnce({ id: 5, userId: 42, revokedAt: new Date(Date.now() - 60_000) })
+        .mockResolvedValueOnce({ id: 6 });
 
       expect(await endSession('a'.repeat(64))).toBeUndefined();
-      expect(mockFindAnyByHash).toHaveBeenCalledOnce();
+      expect(mockRevokeAllForUser).toHaveBeenCalledWith(42, expect.anything());
+      expect(mockFindAnyByHash).toHaveBeenCalledTimes(2);
     });
   });
 });

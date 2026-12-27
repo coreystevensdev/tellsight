@@ -97,6 +97,18 @@ export async function createTokenPair(
   return { accessToken, refreshToken: raw };
 }
 
+// Only a renewal leaves a successor. Without one the session was signed out, and
+// this is an old device coming back rather than a second holder.
+async function revokeAllIfSpent(rawToken: string, userId: number) {
+  if (!(await refreshTokensQueries.findAnyByHash(successorOf(rawToken).hash, dbAdmin))) return;
+
+  logger.warn(
+    { userId, tokenHashPrefix: hashToken(rawToken).slice(0, 8) },
+    'Refresh token reuse detected, revoking all tokens for user',
+  );
+  await refreshTokensQueries.revokeAllForUser(userId, dbAdmin);
+}
+
 export async function rotateRefreshToken(rawToken: string) {
   const hash = hashToken(rawToken);
   const presented = await refreshTokensQueries.findAnyByHash(hash, dbAdmin);
@@ -107,12 +119,7 @@ export async function rotateRefreshToken(rawToken: string) {
   const successor = successorOf(rawToken);
 
   if (isPastGrace(revokedAt)) {
-    // Only a renewal leaves a successor. Without one the session was signed out,
-    // and this is an old device coming back rather than a second holder.
-    if (await refreshTokensQueries.findAnyByHash(successor.hash, dbAdmin)) {
-      logger.warn(trace, 'Refresh token reuse detected, revoking all tokens for user');
-      await refreshTokensQueries.revokeAllForUser(userId, dbAdmin);
-    }
+    await revokeAllIfSpent(rawToken, userId);
     throw new AuthenticationError('Invalid refresh token');
   }
   if (expiresAt <= new Date()) throw new AuthenticationError('Invalid refresh token');
@@ -165,7 +172,11 @@ export async function endSession(rawToken: string): Promise<{ userId: number; or
   const token = await refreshTokensQueries.findAnyByHash(hashToken(rawToken), dbAdmin);
   if (!token) return undefined;
 
+  if (isPastGrace(token.revokedAt)) {
+    await revokeAllIfSpent(rawToken, token.userId);
+    return undefined;
+  }
+
   const ended = await refreshTokensQueries.revokeToken(token.id, dbAdmin);
-  if (ended || isPastGrace(token.revokedAt)) return ended;
-  return endSession(successorOf(rawToken).raw);
+  return ended ?? endSession(successorOf(rawToken).raw);
 }

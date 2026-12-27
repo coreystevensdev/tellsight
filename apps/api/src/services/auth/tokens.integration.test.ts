@@ -126,7 +126,7 @@ describe('a refresh token presented more than once', () => {
   });
 });
 
-describe('logging out while the page is renewing', () => {
+describe('logging out', () => {
   it('ends the session that a renewal has just carried on', async () => {
     const { userId, orgId, laptop, phone } = await signInTwice();
     await rotateRefreshToken(laptop);
@@ -150,6 +150,28 @@ describe('logging out while the page is renewing', () => {
       return [renewal, logout];
     });
     await Promise.all(both);
+
+    expect(await liveTokens(userId)).toEqual([hashOf(phone)]);
+  });
+
+  // The owner's cookies go with the logout, so this is the last time anyone will
+  // present the spent token. Missed here, whoever renewed with it stays signed in.
+  it('signs every device out when the token was renewed long before', async () => {
+    const { userId, laptop } = await signInTwice();
+    await rotateRefreshToken(laptop);
+    await revokedSecondsAgo(laptop, 11);
+
+    await endSession(laptop);
+
+    expect(await liveTokens(userId)).toEqual([]);
+  });
+
+  it('costs the other devices nothing when the token was only signed out before', async () => {
+    const { userId, laptop, phone } = await signInTwice();
+    await endSession(laptop);
+    await revokedSecondsAgo(laptop, 11);
+
+    await endSession(laptop);
 
     expect(await liveTokens(userId)).toEqual([hashOf(phone)]);
   });

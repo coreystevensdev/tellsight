@@ -20,14 +20,15 @@ A spent token presented again within ten seconds gets the same successor back, a
 
 The successor is an HMAC of the old token under `JWT_SECRET`. That way both answers carry the same token and the database still holds only hashes. Spending the old token and storing its successor share a transaction, so a request that loses waits for the winner and then finds the row.
 
-Only a spent token has a successor, and only a spent token counts as theft now. One that was signed out is refused and nothing else happens. Logging out uses the same link. If a renewal spent the token in the last ten seconds, the logout ends its successor.
+Only a spent token has a successor, and only a spent token counts as theft now. One that was signed out is refused and nothing else happens. Logging out uses the same link. If a renewal spent the token in the last ten seconds, the logout ends its successor. Longer ago than that and it is theft, the same as at a renewal. The logout is the last chance to notice, because it clears the owner's cookies and that token won't be seen again.
 
 Prefetches are left out in the `proxy.ts` matcher, which sees the header before Next.js deletes it. `/admin` is the exception. Its `loading.tsx` makes a prefetch render the page header, which would say "Sign in" without a session.
 
 ## Consequences
 
-- Someone who copies a token and uses it within ten seconds of its owner gets into that session. Both then hold the same token, so whichever renews second, after about 15 minutes of use, presents a spent one and everyone is signed out. Before this, the first use gave the copy away.
-- A lost reply still looks like theft. If the connection drops after the token is spent and the browser comes back more than ten seconds later, every device is signed out.
+- Someone who copies a token and uses it within ten seconds of its owner gets into that session. Both then hold the same token. After about 15 minutes of use one of them renews it, and the other presents a spent one at their next renewal or logout, which signs everyone out. Before this, the first use gave the copy away.
+- A lost reply still looks like theft. If the connection drops after the token is spent and the browser comes back more than ten seconds later, every device is signed out. Logging out counts as coming back now, and it didn't before.
+- The API takes ten auth requests a minute from one address. A browser that reopens more than ten tabs at once leaves the extra ones on the login page. Nobody is signed out, and opening the page again works.
 - Tokens spent before this shipped have no derived successor. For the seven days until they expire, a stolen one is still refused but no longer sets off the alarm. Changing `JWT_SECRET` does the same to every token spent before the change.
 - A forged `next-router-prefetch` header skips the redirect to the login page. What comes back has no data in it, because the API authorizes every read itself.
 
