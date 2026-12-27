@@ -1,9 +1,10 @@
 # Eval measurement history
 
 Moved out of the README, which had reached 1,708 words in this subsection alone
-and buried the parts a reader needs first. The README keeps what the harness
-grades and which track gates CI; this file keeps how the numbers moved and
-every time a published figure turned out to be wrong.
+and buried the parts a reader needs first. The [engineering
+notes](readme-engineering-notes.md#eval-harness) say what the harness grades and
+what CI runs; this file keeps how the numbers moved and every time a published
+figure turned out to be wrong.
 
 It is in this order on purpose. Read top to bottom and the pattern is that the
 first reading of almost every measurement here was too confident, and the

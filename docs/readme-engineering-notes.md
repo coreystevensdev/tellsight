@@ -1,6 +1,6 @@
 # Engineering notes and limitations
 
-Implementation details, evaluation methodology and known limitations.
+Implementation details, evaluation methodology and known limitations. The [project README](../README.md) has the overview and the one-command start.
 
 ## Architecture
 
@@ -24,7 +24,7 @@ flowchart LR
     Claude -- "SSE stream" --> Browser
 ```
 
-The browser never talks to Express directly. Everything routes through a Next.js BFF proxy (same-origin, no CORS). The curation pipeline computes statistics locally, scores them by relevance, then assembles a prompt from the top insights. The summary pipeline sends computed statistics rather than individual data rows to the LLM.
+The browser reaches Express directly only when a provider sends it back after connecting an account. Everything else routes through a Next.js BFF proxy (same-origin, no CORS). The curation pipeline computes statistics locally, scores them by relevance, then assembles a prompt from the top insights. The summary pipeline sends computed statistics rather than individual data rows to the LLM.
 
 The Claude integration calls `@anthropic-ai/sdk` directly rather than going through a framework like LangChain, behind a small in-house provider seam that owns retries, a circuit breaker, a cost gate, and prompt caching. The reasoning is written up in [ADR 0001](adr/0001-anthropic-sdk-over-langchain.md).
 
@@ -34,11 +34,40 @@ An offline eval harness grades the summaries that come out: three labeled financ
 
 **Evaluation history.** The measurement history is in [Evaluation history](eval-history.md): what each run read, where a floor breach turned out to be sampling noise quoted as a finding, the four-arm ablation that attributed the measured improvement to one of three changes, and the re-run with a third judge where a self-graded arm's advantage changed sign. The latest reading is 0.943 aggregate faithfulness across 87 samples on the model production serves, completeness 1.00, legal posture clean. It was measured on prompt v2.1; production now defaults to v2.4, which has not been scored on this measure.
 
-**Q&A evaluation.** A second track, `pnpm eval:qa`, grades the Q&A tool's lookup-vs-interpretation bias with a `claude-sonnet-5` judge (also overridable with `EVAL_JUDGE_MODEL`), backed by a deterministic numeric-figure guard covered by `interpretation-guard.test.ts` (12 tests). Its committed snapshot records 1.00 aggregate accuracy across all 8 fixtures against a floor of 0.85, measured 2026-08-02 on `claude-sonnet-4-5-20250929`. The eval:qa track doesn't run in CI either.
+**Q&A evaluation.** A second track, `pnpm eval:qa`, grades the Q&A tool's lookup-vs-interpretation bias with a `claude-sonnet-5` judge (also overridable with `EVAL_JUDGE_MODEL`), backed by a deterministic numeric-figure guard covered by `interpretation-guard.test.ts` (12 tests). It grades eight hand-written answers and never calls the live Q&A loop, so it tests the grader rather than the feature. Its committed snapshot records 1.00 aggregate accuracy across all 8 fixtures against a floor of 0.85, measured 2026-08-02 on `claude-sonnet-4-5-20250929`. The eval:qa track doesn't run in CI either.
 
 A separate agent pass runs on the same computed statistics using dedicated prompt templates, producing structured proposals with severity tiers (`info`, `notice`, `warning`, `critical`) and finding kinds (`reconciliation`, `trend`, `anomaly`, `threshold`). The `validateProposalCandidate` validator filters raw LLM output: schema-invalid proposals are dropped individually, proposals that cite stat IDs outside the allowedStatIds set are rejected, and the rest form a partial result rather than failing the whole call. A pure routing gate in `packages/shared` assigns each surviving proposal to `auto_notify`, `needs_approval`, or `suppress` based on four rules in priority order: confidence below floor suppresses; a mutating action or over-threshold financial impact routes to human approval; a dedupKey seen within the suppression window suppresses; otherwise auto-notify. Advisory posture is enforced at the contract boundary: the DIRECTIVE regex on `explanation` and `recommendation` rejects phrasing like "you should" at schema validation time rather than at content review time. A nightly BullMQ job runs the pass per Agent-tier org, and `needs_approval` findings land in an in-app Action drawer where only org Owners can approve or reject; approving writes an audit row, and pending items expire after 14 days.
 
 A third eval track, `pnpm eval:proposals`, measures the gate itself: a hand-labeled set of `AgentProposal` fixtures runs through the real `routeProposal()` with no LLM call, and precision is computed over the fixtures the gate routes to `needs_approval` (of those, what share were labeled worth a human's time). The current measured precision is 0.8 (4 of 5 needs_approval fixtures). Unlike the other two eval tracks, this one is CI-gated: the `proposal-precision-eval` job fails the build if a change drops precision below the committed snapshot baseline.
+
+## Working on it locally
+
+The API runs on port 3001 and the website on 3000. The compose stack also starts Prometheus on `:9090` and a Grafana dashboard on `:3002` (login `admin` / `admin`).
+
+```bash
+pnpm install
+pnpm dev             # start everything through Turborepo
+pnpm lint            # lint all packages
+pnpm type-check      # TypeScript check
+pnpm test            # unit tests
+pnpm test:eval       # tests for the evaluation scripts
+pnpm eval            # grade the summaries (calls Claude)
+pnpm eval:qa         # grade the Q&A examples (calls Claude)
+pnpm eval:proposals  # score the approval gate, no AI calls
+pnpm screenshots     # retake the README's picture
+```
+
+`bash scripts/reset-local.sh` deletes the local PostgreSQL and Redis volumes after asking, then rebuilds and reseeds them.
+
+```
+apps/web/          Next.js 16 frontend
+apps/api/          Express 5 API
+packages/shared/   Shared schemas, types, constants
+scripts/           CI tools and the evaluation harness
+e2e/               Playwright tests
+```
+
+Express routes have no `/api` prefix, and authentication uses HTTP-only cookies. [API examples](api.md) shows both.
 
 ## Distributed systems patterns
 
@@ -60,7 +89,7 @@ The nudge queue has a separate rate-limit budget. It tells an org once when its 
 
 **Circuit breaker on the Claude API client.** Wraps every interpretation call in a closed/half-open/open state machine with configurable failure threshold and cooldown. Opens on consecutive failures, sends a probe on the next request after cooldown, resets on success. The state is exported to a Prometheus gauge (`circuit_breaker_open`) for monitoring and alerting.
 
-**PostgreSQL row-level security.** Tenant-scoped tables use RLS policies driven by session variables (`app.current_org_id`, `app.is_admin`) set via `SET LOCAL` inside a transaction. The `withRlsContext` wrapper validates orgId as a finite integer before interpolating into the `SET LOCAL` statement (safe from injection). Queries without a valid RLS context return empty results rather than throwing, for the documented tenant-scoped query paths.
+**PostgreSQL row-level security.** Tenant-scoped tables use RLS policies driven by session variables (`app.current_org_id`, `app.is_admin`) set via `SET LOCAL` inside a transaction. The `withRlsContext` wrapper validates orgId as a finite integer before interpolating into the `SET LOCAL` statement (safe from injection). Queries without a valid RLS context return empty results rather than throwing, for the documented tenant-scoped query paths. The AI summary route, the digest, alert and agent workers and the account syncs use the `dbAdmin` connection, which bypasses RLS, so there the `orgId` filter in each query is the only guard.
 
 **k6 load test SLOs.** `k6/load-test.js` enforces three thresholds: request latency below 2s at p95 and 5s at p99, error rate < 1%, and check pass rate > 99%. Per-endpoint budgets are reported as trends but deliberately not asserted, which the script says beside them. Baseline (local docker-compose, 2026-07-05, 10-50 VUs): all-routes p50 ~25ms / p95 ~120ms / p99 ~280ms; /health p95 ~8ms; /api/datasets p95 ~180ms. These historical measurements predate the current script. Run the current test with `k6 run k6/load-test.js` against a running stack, supplying `K6_JWT_SECRET` through the environment.
 
@@ -78,16 +107,16 @@ The evaluation harness uses labeled fixtures to measure summary quality.
 
 ## Known limitations
 
-The following limitations apply to the documented implementation.
+The following list is fifteen named gaps.
 
 - **Stripe test mode.** The public demo does not collect real payments. The Stripe test card `4242 4242 4242 4242` enables the demo Pro tier. Everything either side of the card is the production path: the same hosted checkout, a real `checkout.session.completed` with its signature verified, and the same free-to-Pro transition a paying customer takes. `config.ts` refuses a test key in production unless the deployment says it means it, and the boot check reports which mode it is actually in at `/api/health` rather than trusting the key prefix.
 
 - **The connectors run against test accounts, not a real business.** QuickBooks and Square use their sandbox environments. Shopify has no sandbox, so it runs against a development store, a real store Shopify gives developers for free. The deployed instance has credentials for QuickBooks, Shopify, Square and Xero, with live connections to QuickBooks, Shopify and Xero, all syncing on a daily cron. Square is configured but not connected. The bank feed is the only connector with no credentials set at all. Everything around the credentials is the production path: OAuth with state and HMAC verification, webhook signature checks, token refresh against the provider's live endpoint. `SQUARE_ENVIRONMENT` and `QUICKBOOKS_ENVIRONMENT` move to production with no code change. Pointing any of them at a live seller account would put a real business's revenue on one free-tier instance for a benefit no visitor could see, since signed-out visitors are served synthetic seed data and the connector routes require a session.
 
 - **Content Security Policy permits inline scripts.** `script-src` carries `'unsafe-inline'`. What it covers is three framework-generated inline blocks on a page that otherwise loads 17 external chunks, one of them Next's hydration payload. Removing it means a per-request nonce, which Next can only mint in middleware, which widens `proxy.ts` from the 5 routes it matches to all 24 page routes and opts 21 of those 24 out of static rendering on a single t3.micro. It also moves the whole policy out of build-time config, leaving a matcher exclusion regex to decide which paths get a CSP at all. The policy permits injected inline scripts to execute. Network destinations, form submissions, base URLs and embedded objects are restricted by CSP, but these controls do not eliminate XSS risk. The policy also includes Plaid origins as documented in [ADR 0002](adr/0002-csp-unsafe-inline-over-nonces.md).
-- **Synthetic seed data only.** The 12 months of demo data are generated to exercise the pipeline; real CSVs with unusual category mixes or column names may surface edge cases the seed doesn't cover.
+- **Synthetic seed data only.** The 12 months of demo data are generated to exercise the pipeline; real CSVs with unusual category mixes or column names may surface edge cases the seed doesn't cover. Without a working API key the seeded analysis is fixed text about 2024 and 2025, and most of its figures don't match the generated months.
 - **Curation pipeline scoring is heuristic.** The "rank by relevance" step uses hand-tuned weights, not a learned model. Real datasets may require different weights by industry.
-- **Free-tier AI preview is capped at 50 words.** `FREE_PREVIEW_WORD_LIMIT` in `packages/shared/src/constants/index.ts`, enforced in `streamHandler.ts` against the accumulated text as each delta arrives, so 50 is a stopping threshold rather than a strict output maximum: the stream stops on the first chunk that crosses it, and whatever that chunk contained is already delivered. How far past 50 a given reader lands is a property of the provider's chunk size, not of this code, so the `upgrade_required` event carries the real count rather than the limit. In practice Claude's deltas are small and the overshoot is a few words; a provider that answered in one large chunk would hand the free tier the whole summary. Pro removes the preview restriction. This README claimed ~150 until 2026-10-18, which was wrong for as long as the number has been 50; `scripts/readme-free-preview-sync.test.ts` now pins the sentence to the constant so the two cannot drift again.
+- **Free-tier AI preview is capped at 50 words.** `FREE_PREVIEW_WORD_LIMIT` in `packages/shared/src/constants/index.ts`, enforced in `streamTextPolicy.ts` against the accumulated text as each delta arrives, so 50 is a stopping threshold rather than a strict output maximum: the stream stops on the first chunk that crosses it, and whatever that chunk contained is already delivered. How far past 50 a given reader lands is a property of the provider's chunk size, not of this code, so the `upgrade_required` event carries the real count rather than the limit. In practice Claude's deltas are small and the overshoot is a few words; a provider that answered in one large chunk would hand the free tier the whole summary. Pro removes the preview restriction. This README claimed ~150 until 2026-10-18, which was wrong for as long as the number has been 50; `scripts/readme-free-preview-sync.test.ts` now pins the sentence to the constant so the two cannot drift again.
 - **Cash-flow calculation on revenue-only data.** Shopify and Square report sales and refunds, so `cash_flow` nets sales against refunds and reports something close to revenue, with rent and payroll invisible to it. Margin and break-even are suppressed for exactly this reason and the owner is told so; cash flow is not, because suppressing a stat that currently renders changes what existing orgs see and that is a product call rather than a bug fix. Found by writing the test that pins which insights a revenue-only dataset actually loses, which is also what showed the original three-insight claim counted one that was merely absent for want of months.
 - **Six data sources in code, and the bank feed is the only one a visitor cannot exercise.** QuickBooks, Xero, Shopify, Square, a bank feed and CSV upload. Each connector reads its own credentials from config, so a deployment that has not set them hides that connector, and the bank feed is the one with none set. Xero was in that state too until 2026-11-19, and this section still said so for a day after it stopped being true. Square reads sales and refunds across every location on the account; it does not read inventory the way the Shopify connector does. The two accounting connectors do not overlap in what they fetch: Xero deliberately skips Payments, because a Xero payment settles an invoice already counted and fetching both would report the same revenue twice.
 - **Chart rendering serializes to concurrency 1 per process.** `renderChart.ts` queues every render through one module-level queue: `react-dom/client` reads `window`, `document`, and `navigator` off `globalThis`, so the module installs a jsdom shim there per render and two renders can't safely overlap. That's well below the `alerts-send` worker's declared concurrency of 10, and each render also builds a fresh, uncached `Resvg` instance with `loadSystemFonts: true`, adding real per-render font-loading cost on top.
