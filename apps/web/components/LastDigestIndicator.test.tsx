@@ -68,7 +68,7 @@ describe('LastDigestIndicator (AC #10)', () => {
   });
 
   it('renders nothing when the API returns a non-2xx status', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({}, 401));
+    fetchMock.mockResolvedValueOnce(jsonResponse({}, 500));
 
     const { container } = renderFresh();
 
@@ -78,13 +78,25 @@ describe('LastDigestIndicator (AC #10)', () => {
     expect(container.querySelector('[data-testid="last-digest-indicator"]')).toBeNull();
   });
 
+  it('renews a session whose 15 minutes are up instead of disappearing', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({}, 401))
+      .mockResolvedValueOnce(jsonResponse({}))
+      .mockResolvedValueOnce(jsonResponse({ data: { lastSentAt: new Date().toISOString() } }));
+
+    renderFresh();
+
+    expect(await screen.findByTestId('last-digest-indicator')).toBeInTheDocument();
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/auth/refresh');
+  });
+
   it('hits the BFF proxy at /api/digest/last-sent', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ data: { lastSentAt: null } }));
 
     renderFresh();
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith('/api/digest/last-sent');
+      expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/digest/last-sent');
     });
   });
 });

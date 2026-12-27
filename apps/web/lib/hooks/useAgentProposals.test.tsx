@@ -72,12 +72,41 @@ describe('useAgentProposals', () => {
     expect(result.current.error).toBeNull();
   });
 
+  it('renews a session whose 15 minutes are up instead of showing an empty list', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ data: [proposalA] }));
+
+    const { result } = renderHook(() => useAgentProposals(true));
+
+    await waitFor(() => expect(result.current.proposals).toEqual([proposalA]));
+    expect(fetchSpy.mock.calls[1]![0]).toBe('/api/auth/refresh');
+  });
+
+  it('renews it for a decision too, so the row stays gone', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ data: [proposalA] }))
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ data: { id: 10 } }));
+
+    const { result } = renderHook(() => useAgentProposals(true));
+    await waitFor(() => expect(result.current.proposals).toEqual([proposalA]));
+
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.resolveProposal(10, 'approved');
+    });
+
+    expect(ok).toBe(true);
+    expect(result.current.proposals).toEqual([]);
+  });
+
   it('treats 401 (logged out) as an empty list, not an error', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-      json: () => Promise.resolve({ error: { code: 'UNAUTHENTICATED' } }),
-    } as Response);
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ error: { code: 'UNAUTHENTICATED' } }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }));
 
     const { result } = renderHook(() => useAgentProposals(true));
 

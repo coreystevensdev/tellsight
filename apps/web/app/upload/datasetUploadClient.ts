@@ -1,4 +1,4 @@
-import { attemptRefresh } from '@/lib/api-client';
+import { attemptRefresh, fetchWithSession } from '@/lib/api-client';
 
 export interface DatasetPreviewResponse {
   ok: boolean;
@@ -49,23 +49,13 @@ export async function uploadDatasetPreview(
   return response;
 }
 
-function sendDatasetConfirmation(file: File, previewToken: string): Promise<Response> {
+export function confirmDatasetUpload(file: File, previewToken: string): Promise<Response> {
   const formData = new FormData();
   formData.append('file', file);
   formData.append('previewToken', previewToken);
-  return fetch('/api/datasets/confirm', {
+  return fetchWithSession('/api/datasets/confirm', {
     method: 'POST',
     body: formData,
     credentials: 'include',
   });
-}
-
-export async function confirmDatasetUpload(file: File, previewToken: string): Promise<Response> {
-  let response = await sendDatasetConfirmation(file, previewToken);
-
-  if (response.status === 401 && (await attemptRefresh())) {
-    response = await sendDatasetConfirmation(file, previewToken);
-  }
-
-  return response;
 }

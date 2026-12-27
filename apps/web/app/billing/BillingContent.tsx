@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 
 import { PRO_PRICE_DISPLAY } from 'shared/constants';
 
+import { fetchWithSession } from '@/lib/api-client';
 import { useSubscription } from '@/lib/hooks/useSubscription';
 
 export function BillingContent({ demoBilling = false }: { demoBilling?: boolean }) {
@@ -15,7 +16,7 @@ export function BillingContent({ demoBilling = false }: { demoBilling?: boolean 
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/subscriptions?action=checkout', { method: 'POST' });
+      const res = await fetchWithSession('/api/subscriptions?action=checkout', { method: 'POST' });
       const json = await res.json();
       if (!res.ok) {
         setError(json.error?.message ?? 'Failed to start checkout');
@@ -33,7 +34,7 @@ export function BillingContent({ demoBilling = false }: { demoBilling?: boolean 
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/subscriptions?action=portal', { method: 'POST' });
+      const res = await fetchWithSession('/api/subscriptions?action=portal', { method: 'POST' });
       const json = await res.json();
       if (!res.ok) {
         setError(json.error?.message ?? 'Failed to open portal');
