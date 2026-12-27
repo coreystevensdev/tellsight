@@ -61,6 +61,7 @@ interface AiSummaryDetailSheetsProps {
   closeCite: () => void;
   cashHistory?: CashBalancePoint[];
   cashForecast?: CashBalancePoint[];
+  hasAuth: boolean;
 }
 
 export function AiSummaryDetailSheets({
@@ -72,6 +73,7 @@ export function AiSummaryDetailSheets({
   closeCite,
   cashHistory,
   cashForecast,
+  hasAuth,
 }: AiSummaryDetailSheetsProps) {
   return (
     <>
@@ -88,6 +90,7 @@ export function AiSummaryDetailSheets({
         onOpenChange={(open) => !open && closeCite()}
         datasetId={datasetId}
         statId={openCiteId}
+        hasAuth={hasAuth}
       />
     </>
   );

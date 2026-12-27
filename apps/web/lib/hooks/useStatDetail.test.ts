@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useStatDetail } from './useStatDetail';
 
 afterEach(() => {
@@ -54,9 +54,49 @@ describe('useStatDetail', () => {
     await waitFor(() =>
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/ai-summaries/1/stats/1%3Atotal%3ATravel%2FMeals%3Acategory',
-        expect.objectContaining({ credentials: 'same-origin' }),
+        expect.objectContaining({ credentials: 'include' }),
       ),
     );
+  });
+
+  // The access cookie lasts fifteen minutes, so anyone who reads for a while
+  // before opening a source has let it lapse.
+  it('renews a lapsed session instead of showing the refusal', async () => {
+    const data = { statType: 'total', value: 100, detail: { kind: 'formula', expression: '$100', terms: [] } };
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ error: { message: 'Missing access token' } }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ data: {} }))
+      .mockResolvedValueOnce(Response.json({ data }));
+
+    const { result } = renderHook(() => useStatDetail(1, '1:total:Sales:category'));
+
+    await waitFor(() => expect(result.current.status).toBe('done'));
+    expect(result.current.data).toEqual(data);
+    expect(fetchSpy.mock.calls[1]![0]).toBe('/api/auth/refresh');
+  });
+
+  it('keeps quiet about a request it cancelled itself', async () => {
+    const data = { statType: 'total', value: 100, detail: { kind: 'formula', expression: '$100', terms: [] } };
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            // jsdom's own signal.reason isn't an instance of the global DOMException.
+            const aborted = new DOMException('The operation was aborted.', 'AbortError');
+            init!.signal!.addEventListener('abort', () => setTimeout(() => reject(aborted), 20));
+          }),
+      )
+      .mockResolvedValueOnce(Response.json({ data }));
+
+    const { result, rerender } = renderHook(({ statId }) => useStatDetail(1, statId), {
+      initialProps: { statId: 'a' },
+    });
+    rerender({ statId: 'b' });
+    await waitFor(() => expect(result.current.status).toBe('done'));
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(result.current).toEqual({ status: 'done', data, error: null });
   });
 
   it('cancels the stale request when the statId changes', async () => {

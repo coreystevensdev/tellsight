@@ -1,6 +1,11 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterAll, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { SourceRowsPanel } from './SourceRowsPanel';
+
+// Set before the panel loads, because its date formatter is built on import. A
+// row's date arrives as midnight UTC, which is still the evening before in New York.
+vi.hoisted(() => vi.stubEnv('TZ', 'America/New_York'));
+afterAll(() => vi.unstubAllEnvs());
 
 const mockUseSourceRows = vi.fn();
 vi.mock('@/lib/hooks/useSourceRows', () => ({
@@ -52,6 +57,7 @@ describe('SourceRowsPanel', () => {
 
     render(<SourceRowsPanel datasetId={1} statId="1:total:Sales:category" />);
 
+    expect(screen.getByText('Jan 15, 2026')).toBeInTheDocument();
     expect(screen.getByText('Sales')).toBeInTheDocument();
     expect(screen.getByText('Widget A')).toBeInTheDocument();
     expect(screen.getByText('$1,234')).toBeInTheDocument();

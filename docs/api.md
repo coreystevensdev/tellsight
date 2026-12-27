@@ -300,15 +300,18 @@ stream, whose `wordCount` carries the delivered total (the check runs per delta,
 so it lands on or just past the limit). Both it and `POST /qa/:datasetId` stream SSE, so pass `-N` to stop
 curl buffering.
 
-Show-me-the-math for a single stat, and the rows behind it:
+Show-me-the-math for a single stat, and the rows behind it. The id is the one
+in the summary's `<cite>` tag:
 
 ```bash
-curl -s -b jar.txt localhost:3001/ai-summaries/5/stats/revenue_mom
-curl -s -b jar.txt localhost:3001/ai-summaries/5/stats/revenue_mom/rows
+curl -s localhost:3001/ai-summaries/1/stats/1:total:Rent:category
+curl -s localhost:3001/ai-summaries/1/stats/1:total:Rent:category/rows
 ```
 
-These sit on a separate dashboard-compute rate-limit tier, so auditing a number
-cannot spend the caller's summary budget.
+Without a session these answer for the demo dataset only, and any other dataset
+id gets a 404. With `-b jar.txt` they cover the caller's own datasets, on a
+separate dashboard-compute rate-limit tier, so auditing a number cannot spend
+the caller's summary budget.
 
 ## Shared links
 

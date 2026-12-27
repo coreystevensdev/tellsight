@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import type { StatDetailResponse } from 'shared/types';
 
+import { apiClient } from '@/lib/api-client';
+
 export type StatDetailStatus = 'idle' | 'loading' | 'error' | 'done';
 
 export interface UseStatDetailResult {
@@ -43,20 +45,16 @@ export function useStatDetail(datasetId: number | null, statId: string | null): 
     setData(null);
     setError(null);
 
-    fetch(`/api/ai-summaries/${datasetId}/stats/${encodeURIComponent(statId)}`, {
+    apiClient<StatDetailResponse>(`/ai-summaries/${datasetId}/stats/${encodeURIComponent(statId)}`, {
       signal: controller.signal,
-      credentials: 'same-origin',
     })
-      .then(async (res) => {
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(body?.error?.message ?? `Request failed (${res.status})`);
-        }
-        setData(body.data as StatDetailResponse);
+      .then((res) => {
+        setData(res.data);
         setStatus('done');
       })
       .catch((err) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
+        // apiClient reports an abort as a network failure, so the error can't say which it was.
+        if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Could not load that stat.');
         setStatus('error');
       });
