@@ -1,6 +1,6 @@
 'use client';
 
-import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { useIsMobile } from '@/lib/hooks/useIsMobile';
 import { getStatChartConfig } from './charts/statChartMap';
 import { RunwayTrendChart, type CashBalancePoint } from './charts/RunwayTrendChart';
@@ -41,12 +41,14 @@ export function InsightChartSheet({
         side={isMobile ? 'bottom' : 'right'}
         className={isMobile ? 'h-[85vh] rounded-t-xl' : 'sm:max-w-lg'}
       >
-        <SheetTitle>{config.label}</SheetTitle>
-        <SheetDescription className="sr-only">
-          Drill-down view for the chart that backs the highlighted insight.
-        </SheetDescription>
+        <SheetHeader>
+          <SheetTitle>{config.label}</SheetTitle>
+          <SheetDescription className="sr-only">
+            Drill-down view for the chart that backs the highlighted insight.
+          </SheetDescription>
+        </SheetHeader>
 
-        <div className="mt-4 flex flex-col gap-6 overflow-y-auto px-4 pb-6">
+        <div className="flex flex-col gap-6 overflow-y-auto px-4 pb-6">
           {paragraphText && (
             <blockquote className="border-l-2 border-primary/40 pl-3 text-sm italic text-muted-foreground">
               {paragraphText}

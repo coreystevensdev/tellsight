@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Share2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/lib/hooks/useIsMobile';
-import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import {
   ShareOptions,
   type LinkStatus,
@@ -154,7 +154,9 @@ export function ShareFab({
 
       <Sheet open={sheetOpen} onOpenChange={(open) => !open && setSheetOpen(false)}>
         <SheetContent side="bottom" className="rounded-t-xl motion-reduce:duration-0">
-          <SheetTitle>Share insight</SheetTitle>
+          <SheetHeader>
+            <SheetTitle>Share insight</SheetTitle>
+          </SheetHeader>
           <ShareOptions
             status={status}
             onGenerate={onGenerate}
