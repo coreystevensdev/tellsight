@@ -72,6 +72,7 @@ test.describe('Dashboard', () => {
     await summary.getByRole('button', { name: /^Show how/ }).first().click({ timeout: 15_000 });
 
     const sheet = page.getByRole('dialog');
+    await expect(sheet.locator('dl')).toBeVisible();
     await sheet.getByRole('button', { name: 'View source rows' }).click();
 
     await expect(sheet.getByText(/^\d+ rows?$/)).toBeVisible();
