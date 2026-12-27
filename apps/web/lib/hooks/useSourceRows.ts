@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { SourceRow } from 'shared/types';
 
 import { apiClient } from '@/lib/api-client';
+import { citationError } from './useStatDetail';
 
 // Dates cross the wire as ISO strings, not Date instances, mirroring how
 // AnalyticsEventRow types createdAt as string despite the DB column being a
@@ -78,7 +79,7 @@ export function useSourceRows(
       .catch((err) => {
         // apiClient reports an abort as a network failure, so the error can't say which it was.
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Could not load the source rows.');
+        setError(citationError(err, 'Could not load the source rows.'));
         setStatus('error');
       });
 
