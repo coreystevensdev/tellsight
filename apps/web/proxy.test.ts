@@ -5,8 +5,9 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { SignJWT } from 'jose';
+import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { NextRequest } from 'next/server';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // proxy.ts is the only thing standing between a signed-out visitor and /upload,
@@ -17,6 +18,13 @@ const SECRET = 'k'.repeat(32);
 const env = { API_INTERNAL_URL: 'http://api:3001', JWT_SECRET: SECRET, NODE_ENV: 'test' };
 
 vi.mock('@/lib/config', () => ({ webEnv: env }));
+
+// Next's server sets this global at startup. Its matcher helper patches console
+// and the patch needs it, so without this the first console call throws.
+await vi.hoisted(async () => {
+  const { AsyncLocalStorage } = await import('node:async_hooks');
+  Object.assign(globalThis, { AsyncLocalStorage });
+});
 
 const { proxy, config } = await import('./proxy');
 
@@ -150,16 +158,37 @@ describe('proxy configuration', () => {
   });
 
   // proxy() can be perfectly correct and never run. Next only invokes it for
-  // paths the matcher selects, so an empty or trimmed matcher disables route
-  // protection without failing any test that calls proxy() directly. Exact
-  // equality rather than containment, so a trimmed entry fails here.
+  // requests the matcher selects, so an empty or trimmed matcher disables route
+  // protection without failing any test that calls proxy() directly.
   //
   // /dashboard is in the matcher to mint a session, never to guard one. It stays
   // public, which the redirect tests above pin from the other side.
-  it('has a matcher entry covering every protected route, plus the dashboard', () => {
-    expect(config.matcher).toEqual(
-      [...PROTECTED, '/dashboard'].map((route) => `${route}/:path*`),
-    );
+  const matched = (pathname: string, headers = {}) =>
+    unstable_doesMiddlewareMatch({ config, url: `http://localhost:3000${pathname}`, headers });
+
+  it.each([...PROTECTED, '/dashboard'])('runs on %s and everything under it', (route) => {
+    expect(matched(route)).toBe(true);
+    expect(matched(`${route}/anything/deeper`)).toBe(true);
+  });
+
+  it.each(['/', '/login', '/share/abc123', '/uploader'])('does not run on %s', (route) => {
+    expect(matched(route)).toBe(false);
+  });
+
+  // Asked of the matcher because Next deletes this header before proxy() runs.
+  // The value is 1, 2 or 3.
+  it.each(['1', '2', '3'])('does not run when the router prefetches a page (%s)', (value) => {
+    expect(matched('/settings/alerts', { 'next-router-prefetch': value })).toBe(false);
+  });
+
+  // A loading.tsx makes that prefetch render the header too, and the click keeps
+  // the copy. Rendered without a session, it says "Sign in" to a signed-in reader
+  // until they reload.
+  it.each([...PROTECTED, '/dashboard'])('runs for a prefetch of %s only if it has a loading.tsx', (route) => {
+    const files = readdirSync(join(import.meta.dirname, 'app', route), { recursive: true });
+    const rendersHeader = files.some((file) => String(file).endsWith('loading.tsx'));
+
+    expect(matched(route, { 'next-router-prefetch': '1' })).toBe(rendersHeader);
   });
 });
 
@@ -270,22 +299,18 @@ describe('proxy session refresh', () => {
     expect(redirectTarget(res)).toBeNull();
   });
 
-  // Prefetch fires on hover and on viewport entry. Rotating from one hands the
-  // cookie to a response the router can discard, and two in flight together look
-  // like reuse.
-  it.each([
-    ['next-router-prefetch', '1'],
-    ['purpose', 'prefetch'],
-  ])('does not mint on a %s request', async (header, value) => {
+  // Chrome builds a page from the address bar before Enter is pressed, then shows
+  // that copy. Skipping it would show a signed-in owner the login page.
+  it('mints for a page the browser is loading ahead of time', async () => {
     const fetchMock = mockRefresh(await sign({ org_id: 2, sub: '1' }));
     const req = new NextRequest('http://localhost:3000/upload', {
-      headers: { cookie: 'refresh_token=r1', [header]: value },
+      headers: { cookie: 'refresh_token=r1', purpose: 'prefetch' },
     });
 
     const res = await proxy(req);
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(redirectTarget(res)?.pathname).toBe('/login');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(redirectTarget(res)).toBeNull();
   });
 
   // The static gate in lib/callerAddressForwarding.test.ts only proves the
@@ -356,7 +381,7 @@ describe('proxy session refresh', () => {
     expect(res.headers.getSetCookie().join(' ')).toContain('refresh_token=;');
   });
 
-  // 409 is a lost rotation race. The sibling request's fresh cookies are already
+  // 409 means the token was replaced or signed out seconds ago. Newer cookies are
   // on their way to the browser and nothing here may overwrite them.
   //
   // The stub carries cookies on purpose, which a real 409 would not, because
@@ -364,7 +389,7 @@ describe('proxy session refresh', () => {
   // headers the `cookies.length > 0 ? cookies : null` below already returns
   // null, so the whole `res.status !== 401` gate could be deleted with this
   // green, which is how it sat until a review mutated it.
-  it('sets nothing when the refresh lost a race', async () => {
+  it('sets nothing when the token was replaced moments ago', async () => {
     const headers = new Headers();
     headers.append('set-cookie', 'access_token=someone-elses; Path=/; HttpOnly');
     headers.append('set-cookie', 'refresh_token=someone-elses; Path=/; HttpOnly');

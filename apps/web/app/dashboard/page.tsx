@@ -79,8 +79,8 @@ async function fetchCharts(cookieHeader: string) {
     const res = await apiServer<ChartData>('/dashboard/charts', { cookies: cookieHeader });
     return { data: res.data, servedAnonymously: false };
   } catch (err) {
-    // 401 means a refresh cookie the proxy could not mint from: revoked, beaten
-    // in a rotation race, or a prefetch, which skips minting on purpose. This
+    // 401 means a refresh cookie the proxy could not mint from, because it was
+    // revoked or because this is a prefetch, which never reaches the proxy. This
     // page is public, so ask as a visitor and say that is what happened.
     if (err instanceof ApiServerError && err.statusCode === 401) {
       const res = await apiServer<ChartData>('/dashboard/charts');

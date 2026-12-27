@@ -93,11 +93,8 @@ describe('apiClient 401 recovery', () => {
     expect(retryInit.body).toBe('{"name":"x"}');
   });
 
-  it('replays the request when the refresh lost a race, since a sibling tab already rotated', async () => {
-    // 409 REFRESH_RACE. The winner's Set-Cookie has landed in the jar this tab
-    // shares, so the session is usable and only the original request needs
-    // replaying. Reading this as a failed refresh is what logged people out
-    // (DW-216).
+  it('replays the request after a 409, since another tab may have newer cookies', async () => {
+    // Reading the 409 as a failed refresh is what logged people out.
     fetchMock
       .mockResolvedValueOnce(json({ error: { code: 'AUTH', message: 'expired' } }, 401))
       .mockResolvedValueOnce(json({ error: { code: 'REFRESH_RACE', message: 'raced' } }, 409))
@@ -110,10 +107,9 @@ describe('apiClient 401 recovery', () => {
     expect(urls).toEqual(['/api/datasets', '/api/auth/refresh', '/api/datasets']);
   });
 
-  it('does not re-refresh after a raced refresh, so it cannot walk into reuse detection', async () => {
-    // The replay can still 401 if the winner's cookie has not landed yet. One
-    // retry only: a second refresh would present the token the winner revoked,
-    // which is the reuse path that revokes every session.
+  it('refreshes once and no more when the replay after a 409 fails too', async () => {
+    // The replay still gets a 401 if the session was signed out. A loop here
+    // would present the spent token until the API reads it as theft.
     fetchMock
       .mockResolvedValueOnce(json({}, 401))
       .mockResolvedValueOnce(json({ error: { code: 'REFRESH_RACE', message: 'raced' } }, 409))
@@ -155,9 +151,8 @@ describe('apiClient 401 recovery', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  // The refresh token rotates on every use. Without the shared promise, five
-  // widgets loading at once against an expired access token fire five refreshes,
-  // four of which present an already-rotated token and log the user out.
+  // Without the shared promise, five widgets loading at once against an expired
+  // access token would spend five of the ten refreshes a minute allows.
   it('collapses concurrent 401s into a single refresh', async () => {
     let refreshCalls = 0;
     fetchMock.mockImplementation(async (url: string) => {
