@@ -22,7 +22,7 @@ export default async function EmailSettingsPage() {
   const accessToken = cookieStore.get(AUTH.COOKIE_NAMES.ACCESS_TOKEN)?.value;
 
   if (!accessToken) {
-    redirect('/login?next=/settings/email');
+    redirect('/login?redirect=/settings/email');
   }
 
   let initial: EmailPreferencesResponse = DEFAULTS;
