@@ -136,6 +136,18 @@ export async function createInviteToken(orgId: number, createdBy: number): Promi
   return raw;
 }
 
+export async function createRefreshToken(userId: number, orgId: number): Promise<string> {
+  const sql = getConnection();
+  const { raw, hash } = mintToken();
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+  await sql`
+    INSERT INTO refresh_tokens (token_hash, user_id, org_id, expires_at)
+    VALUES (${hash}, ${userId}, ${orgId}, ${expiresAt})
+  `;
+  return raw;
+}
+
 export async function createPasswordResetToken(userId: number): Promise<string> {
   const sql = getConnection();
   const { raw, hash } = mintToken();

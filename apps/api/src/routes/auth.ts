@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { logger } from '../lib/logger.js';
 import { AuthenticationError, ValidationError } from '../lib/appError.js';
 import {
@@ -9,6 +9,7 @@ import {
   handleGoogleCallback,
   createTokenPair,
   rotateRefreshToken,
+  endSession,
   signUpWithPassword,
   logInWithPassword,
   requestPasswordReset,
@@ -16,8 +17,6 @@ import {
 } from '../services/auth/index.js';
 import { PasswordResetEmail } from '../services/auth/templates/passwordResetEmail.js';
 import { sendEmail } from '../services/email/index.js';
-import * as refreshTokensQueries from '../db/queries/refreshTokens.js';
-import { dbAdmin } from '../lib/db.js';
 import { sessionCookieOptions, clearCookie } from '../lib/cookies.js';
 import { env } from '../config.js';
 import { AUTH, PASSWORD_RESET } from 'shared/constants';
@@ -184,8 +183,8 @@ router.post('/auth/refresh', rateLimitAuth, async (req: Request, res: Response) 
 
   // Revoked, reused or orphaned from its membership: such a token will never
   // mint, and left alone it sits in the jar for seven days telling the charts
-  // route there is a session to refresh. A lost race is a different error and
-  // keeps its cookies, the winner's pair is already on the way.
+  // route there is a session to refresh. RefreshRaceError keeps the cookies,
+  // since a newer pair may already be on its way.
   const { accessToken, refreshToken } = await rotateRefreshToken(rawToken).catch((err: unknown) => {
     if (err instanceof AuthenticationError) {
       clearCookie(res, AUTH.COOKIE_NAMES.ACCESS_TOKEN);
@@ -204,16 +203,14 @@ router.post('/auth/logout', rateLimitAuth, async (req: Request, res: Response) =
   const rawToken = req.cookies?.[AUTH.COOKIE_NAMES.REFRESH_TOKEN];
 
   if (rawToken) {
-    const hash = createHash('sha256').update(rawToken).digest('hex');
-    const existing = await refreshTokensQueries.findByHash(hash, dbAdmin);
-    if (existing) {
-      await refreshTokensQueries.revokeToken(existing.id, dbAdmin);
+    const ended = await endSession(rawToken);
+    if (ended) {
       audit(req, {
-        orgId: existing.orgId,
-        userId: existing.userId,
+        orgId: ended.orgId,
+        userId: ended.userId,
         action: AUDIT_ACTIONS.AUTH_LOGOUT,
       });
-      logger.info({ userId: existing.userId }, 'User logged out');
+      logger.info({ userId: ended.userId }, 'User logged out');
     }
   }
 

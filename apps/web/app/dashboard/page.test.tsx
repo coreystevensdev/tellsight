@@ -274,8 +274,8 @@ describe('DashboardPage chart failures', () => {
   });
 
   // The API answers 401 when a refresh cookie is all that is left and the proxy
-  // could not mint from it, a revoked token or a lost rotation race. The page is
-  // public, so that visitor gets the demo, not an empty shell.
+  // could not mint from it, because it was revoked. The page is public, so that
+  // visitor gets the demo, not an empty shell.
   it('asks again as a visitor when the charts call is refused as signed out', async () => {
     cookieJar.entries = [{ name: 'refresh_token', value: 'revoked' }];
     const chartCalls: (string | undefined)[] = [];

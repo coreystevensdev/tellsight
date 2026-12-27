@@ -150,8 +150,10 @@ curl -s -c jar.txt localhost:3001/auth/signin \
 curl -s -b jar.txt -c jar.txt -X POST localhost:3001/auth/refresh
 ```
 
-Both need `-c` as well as `-b`: refresh rotates the pair, so the old refresh
-cookie is dead the moment it is used and the jar has to be rewritten.
+Both need `-c` as well as `-b`: refresh rotates the pair, so the jar has to be
+rewritten. The old refresh cookie keeps working for ten more seconds, as
+long as the new one hasn't been used. After that, using it signs the user out on
+every device.
 
 Calling a protected route with no jar:
 
