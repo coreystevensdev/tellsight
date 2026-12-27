@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { AI_DISCLAIMER } from 'shared/constants';
+import { stripDisplayTags } from '@/lib/hooks/aiStreamProtocol';
 import { AiSummaryCard, truncateAtWordBoundary } from './AiSummaryCard';
 import { AiSummaryErrorBoundary } from './AiSummaryErrorBoundary';
 
@@ -977,7 +978,7 @@ describe('AiSummaryCard citation markers', () => {
       'Rent took $1,200<cite id="1:total:Rent:category"/> of it.',
       'Payroll took $2,300<cite id="1:total:Payroll:category"/> of it.',
     ].join('\n\n');
-    const text = rawText.replace(/<[^>]+>/g, '');
+    const text = stripDisplayTags(rawText);
 
     const summaries = [
       { kind: 'streamed', hook: { status: 'done', text, rawText }, cachedContent: undefined },
