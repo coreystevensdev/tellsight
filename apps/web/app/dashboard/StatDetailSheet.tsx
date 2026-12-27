@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetFooter } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useIsMobile } from '@/lib/hooks/useIsMobile';
@@ -15,6 +15,8 @@ export interface StatDetailSheetProps {
   onOpenChange: (open: boolean) => void;
   datasetId: number | null;
   statId: string | null;
+  // Defaults to false, as in QaAskBox: corrections are saved against an account.
+  hasAuth?: boolean;
 }
 
 function statTypeLabel(statType: string): string {
@@ -49,7 +51,7 @@ function sampleSizeLabel(statType: string, n: number): string {
 // gated on getStatChartConfig covering 6 of 12 stat types) and
 // TransparencyPanel (whole-summary methodology, single toggle). This one is
 // addressable by stat instance and always has something to show for all 12.
-export function StatDetailSheet({ open, onOpenChange, datasetId, statId }: StatDetailSheetProps) {
+export function StatDetailSheet({ open, onOpenChange, datasetId, statId, hasAuth = false }: StatDetailSheetProps) {
   const isMobile = useIsMobile();
   const { status, data, error } = useStatDetail(open ? datasetId : null, open ? statId : null);
   const [showSourceRows, setShowSourceRows] = useState(false);
@@ -71,13 +73,17 @@ export function StatDetailSheet({ open, onOpenChange, datasetId, statId }: StatD
         side={isMobile ? 'bottom' : 'right'}
         className={isMobile ? 'h-[85vh] rounded-t-xl' : 'sm:max-w-lg'}
       >
-        <SheetTitle>{data ? statTypeLabel(data.statType) : 'Citation detail'}</SheetTitle>
-        <SheetDescription className="sr-only">
-          Shows the exact value and arithmetic or method behind this cited figure.
-        </SheetDescription>
+        <SheetHeader>
+          <SheetTitle className="first-letter:uppercase">
+            {data ? statTypeLabel(data.statType) : 'Citation detail'}
+          </SheetTitle>
+          <SheetDescription className="sr-only">
+            Shows the exact value and arithmetic or method behind this cited figure.
+          </SheetDescription>
+        </SheetHeader>
 
         <div
-          className="mt-4 flex flex-col gap-4 overflow-y-auto px-4 pb-6"
+          className="flex flex-col gap-4 overflow-y-auto px-4 pb-6"
           aria-live="polite"
           aria-busy={status === 'loading'}
         >
@@ -118,7 +124,7 @@ export function StatDetailSheet({ open, onOpenChange, datasetId, statId }: StatD
             <SourceRowsPanel datasetId={datasetId} statId={statId} />
           )}
 
-          {status === 'done' && datasetId !== null && (
+          {hasAuth && status === 'done' && datasetId !== null && (
             <StatCorrectionForm datasetId={datasetId} statId={statId} />
           )}
         </div>

@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import type { SourceRow } from 'shared/types';
 
+import { apiClient } from '@/lib/api-client';
+
 // Dates cross the wire as ISO strings, not Date instances, mirroring how
 // AnalyticsEventRow types createdAt as string despite the DB column being a
 // real date.
@@ -64,21 +66,18 @@ export function useSourceRows(
     const offset = (page - 1) * SOURCE_ROWS_PAGE_SIZE;
     const params = new URLSearchParams({ limit: String(SOURCE_ROWS_PAGE_SIZE), offset: String(offset) });
 
-    fetch(`/api/ai-summaries/${datasetId}/stats/${encodeURIComponent(statId)}/rows?${params}`, {
-      signal: controller.signal,
-      credentials: 'same-origin',
-    })
-      .then(async (res) => {
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(body?.error?.message ?? `Request failed (${res.status})`);
-        }
-        setRows(body.data as SourceRowView[]);
-        setMeta(body.meta as SourceRowsMeta);
+    apiClient<SourceRowView[]>(
+      `/ai-summaries/${datasetId}/stats/${encodeURIComponent(statId)}/rows?${params}`,
+      { signal: controller.signal },
+    )
+      .then((res) => {
+        setRows(res.data);
+        setMeta(res.meta as unknown as SourceRowsMeta);
         setStatus('done');
       })
       .catch((err) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
+        // apiClient reports an abort as a network failure, so the error can't say which it was.
+        if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Could not load the source rows.');
         setStatus('error');
       });

@@ -43,6 +43,7 @@ const mockGetMonthlyAiUsageCount = vi.fn().mockResolvedValue(0);
 const mockGetRowsByDataset = vi.fn().mockResolvedValue([]);
 const mockGetBusinessProfile = vi.fn().mockResolvedValue(null);
 const mockGetRowCount = vi.fn().mockResolvedValue(100);
+const mockGetSeedOrgId = vi.fn();
 vi.mock('../db/queries/index.js', () => ({
   aiSummariesQueries: {
     getCachedSummary: (...args: unknown[]) => mockGetCachedSummary(...args),
@@ -57,6 +58,7 @@ vi.mock('../db/queries/index.js', () => ({
   },
   orgsQueries: {
     getBusinessProfile: (...args: unknown[]) => mockGetBusinessProfile(...args),
+    getSeedOrgId: () => mockGetSeedOrgId(),
   },
   subscriptionsQueries: {
     getActiveTier: vi.fn().mockResolvedValue('free'),
@@ -120,7 +122,9 @@ vi.mock('../db/queries/subscriptions.js', () => ({
 }));
 
 const { createTestApp } = await import('../test/helpers/testApp.js');
+const { withRlsContext } = await import('../lib/rls.js');
 const { default: protectedRouter } = await import('./protected.js');
+const { publicCitationRouter } = await import('./aiSummary.js');
 
 let server: http.Server;
 let baseUrl: string;
@@ -507,4 +511,66 @@ describe('GET /ai-summaries/:datasetId/stats/:statId/rows', () => {
     expect(body.meta.total).toBe(6);
     expect(body.meta.pagination.totalPages).toBe(1);
   });
+});
+
+// Mounted in index.ts's order, public half first. The authMiddleware stub signs
+// everyone in as org 1, so the org a query asks for says which route answered.
+describe('opening a citation without a session', () => {
+  const SEED_ORG_ID = 99;
+  let publicServer: http.Server;
+  let publicUrl: string;
+  let statPath: string;
+
+  beforeAll(async () => {
+    const result = await createTestApp((app) => {
+      app.use('/ai-summaries', publicCitationRouter);
+      app.use(protectedRouter);
+    });
+    publicServer = result.server;
+    publicUrl = result.baseUrl;
+  });
+
+  afterAll(() => new Promise<void>((resolve) => publicServer.close(() => resolve())));
+
+  beforeEach(() => {
+    mockGetSeedOrgId.mockResolvedValue(SEED_ORG_ID);
+    mockGetBusinessProfile.mockResolvedValue(null);
+    // Rows belong to the demo org only, as the WHERE clause and RLS both have it.
+    mockGetRowsByDataset.mockImplementation(async (orgId: number) =>
+      orgId === SEED_ORG_ID ? detailFixtureRows : [],
+    );
+    statPath = `/ai-summaries/42/stats/${encodeURIComponent(detailFixtureId(StatType.Anomaly, () => true))}`;
+  });
+
+  it('shows how a demo figure was worked out', async () => {
+    const res = await fetch(`${publicUrl}${statPath}`);
+    const body = await res.json() as { data: { statType: string; value: number } };
+
+    expect(res.status).toBe(200);
+    expect(body.data).toMatchObject({ statType: 'anomaly', value: 9000 });
+    expect(withRlsContext).toHaveBeenCalledWith(SEED_ORG_ID, false, expect.any(Function));
+  });
+
+  it('shows the rows behind a demo figure', async () => {
+    const res = await fetch(`${publicUrl}${statPath}/rows`);
+    const body = await res.json() as { data: { amount: string }[]; meta: { total: number } };
+
+    expect(res.status).toBe(200);
+    expect(body.meta.total).toBe(1);
+    expect(body.data[0]!.amount).toBe('9000.00');
+    expect(withRlsContext).toHaveBeenCalledWith(SEED_ORG_ID, false, expect.any(Function));
+  });
+
+  it.each(['access_token', 'refresh_token'])(
+    'leaves anyone holding a %s to the signed-in route',
+    async (cookie) => {
+      for (const path of [statPath, `${statPath}/rows`]) {
+        const res = await fetch(`${publicUrl}${path}`, { headers: { cookie: `${cookie}=x` } });
+
+        expect(res.status).toBe(404);
+      }
+      expect(mockGetSeedOrgId).not.toHaveBeenCalled();
+      expect(mockGetRowsByDataset.mock.calls.map(([orgId]) => orgId)).toEqual([1, 1]);
+    },
+  );
 });

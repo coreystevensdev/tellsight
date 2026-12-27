@@ -160,7 +160,7 @@ export default function LandingPage() {
                   If you&apos;re planning April hires, the weekend volume is your signal.
                 </p>
                 <p className="mt-4 text-[11px] text-muted-foreground">
-                  Every insight links back to the exact numbers it came from.
+                  Marks in the text open the numbers behind it.
                 </p>
               </div>
             </div>
@@ -174,19 +174,24 @@ export default function LandingPage() {
       <section className="border-t border-border/40">
         <div className="mx-auto max-w-4xl px-4 py-14 md:px-6 md:py-20">
           <h2 className="font-serif text-2xl font-medium tracking-tight text-foreground md:text-3xl">
-            Your raw numbers never reach the AI.
+            Claude gets the results, not your spreadsheet.
           </h2>
           <p className="mt-4 font-serif text-muted-foreground md:text-lg">
             Whether your data comes from a CSV upload or a QuickBooks sync,
-            Tellsight computes the stats (totals, trends, anomalies,
-            year-over-year) and sends only those summaries to Claude. Claude
-            never sees your individual transactions.
+            Tellsight does the math itself: totals, trends, anomalies,
+            year-over-year. Claude gets those results and your business
+            profile, not the rows.
+          </p>
+          <p className="mt-3 font-serif text-muted-foreground md:text-lg">
+            The results can still include single details: the amount, category
+            and month of an unusual payment, the smallest and largest amounts
+            in a category, and the name of your biggest customer. Exact dates,
+            descriptions and your other customers&apos; names are left out.
           </p>
           <p className="mt-3 font-serif text-muted-foreground md:text-lg">
             The function that builds the AI prompt has a signature that
             won&apos;t accept raw rows. Try to pass them and TypeScript refuses
-            to compile. The privacy boundary is enforced by the type system,
-            not by code-review discipline.
+            to compile.
           </p>
 
           <details className="mt-6 rounded-lg border border-border/60 bg-card p-4 text-sm">
@@ -213,8 +218,10 @@ export default function LandingPage() {
               </p>
               <p>
                 The pipeline is three layers: compute statistics, score them,
-                assemble the prompt. Only the third layer talks to Claude, and
-                its input type is structurally unable to carry raw user data.
+                assemble the prompt. Only the third layer talks to Claude. Its
+                input type has no field for a row. It does have fields for an
+                amount, a category and a customer name, which is how the
+                details above get through.
               </p>
               <p>
                 Side benefit of the same boundary: the cost ceiling in{' '}

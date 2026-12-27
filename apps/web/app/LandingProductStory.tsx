@@ -20,14 +20,14 @@ const STORIES = [
   {
     title: 'Ask it directly, instead of hunting through charts.',
     paragraphs: [
-      '"Why did payroll jump in March" gets a real answer, not a chatbot doing free association. The model has exactly two tools, both scoped to your own computed statistics, nothing else it can call. Every number in the answer carries a citation back to the row it came from, click it and the source data is right there.',
+      '"Why did payroll jump in March" gets a real answer, not a chatbot doing free association. The model has exactly two tools, both scoped to your own computed statistics, nothing else it can call. Marks in the answer show where its numbers came from. Click one to see how that number was worked out, then open the rows behind it.',
       'Ask something outside that, general knowledge, write me a poem, and it says so plainly instead of trying.',
     ],
   },
   {
-    title: 'Every figure opens up.',
+    title: 'You can check the math.',
     paragraphs: [
-      'Claude writes the interpretation, it does not invent the numbers. Each statistic behind a claim carries the method that produced it, named rather than paraphrased: trend analysis, anomaly detection, year-over-year comparison, margin trend, seasonal projection, cash forecast.',
+      'Claude writes the interpretation from numbers Tellsight has already worked out. Each statistic behind a claim carries the method that produced it, named rather than paraphrased: trend analysis, anomaly detection, year-over-year comparison, margin trend, seasonal projection, cash forecast.',
       'From there you can read the rows the number came from, paginated, out of your own data. A figure that looks wrong is something you can check rather than something you have to take on faith.',
     ],
   },

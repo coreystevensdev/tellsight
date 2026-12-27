@@ -11,8 +11,10 @@ import { SEED_ORG } from 'shared/constants';
 
 const SEED_USER_EMAIL = 'demo@tellsight.local';
 
+import { computeStats } from '../services/curation/computation.js';
 import * as schema from './schema.js';
 import { buildSeedRows, SEED_DATASET_NAME } from './seedData.js';
+import { buildSeedSummary } from './seedSummary.js';
 
 // DW-240, same removal as migrate.ts. This one did fail honestly: seeding as
 // app_user is refused by the RLS policy on datasets and the surrounding
@@ -26,14 +28,6 @@ if (!dbUrl) {
 
 const client = postgres(dbUrl, { max: 1 });
 const db = drizzle(client, { schema });
-
-const FALLBACK_SEED_SUMMARY = `Revenue grew 12% year-over-year, from $187K in 2024 to $210K in 2025. December remained the standout month both years, hitting $31K in 2025 versus $28K the year before. The growth is real but concentrated in seasonal peaks.
-
-Payroll spiked to $9,200 in October 2025, about 45% above normal. That didn't happen in 2024, so it's not seasonal, worth investigating whether it's a one-time bonus or a staffing change that sticks. If it repeats, it eats most of the revenue gains.
-
-Marketing got slashed to $200-$300/month during Q3 2025, down from $800-$1,200 the rest of the year. Revenue didn't dip, which suggests the cafe's regulars aren't ad-driven. The same period in 2024 kept full marketing spend with no revenue difference, strong signal to keep Q3 lean.
-
-Margins are tighter than they look. After expenses, most months net $2K-$4K. The December spike papers over thin months. A cash reserve from holiday season would smooth out the year without forcing cuts.`;
 
 /** The demo org shipped with no members at all, which is the orphaned state the
  *  account deletion path now refuses to create, and it meant the k6 load test was
@@ -142,34 +136,29 @@ async function seed() {
     const apiKey = process.env.CLAUDE_API_KEY;
     // Only catches the literal "placeholder". CI's key is a plausible-looking
     // dummy, so it reaches the live call and fails there instead, which is why
-    // the catch below has to insert the fallback rather than shrug.
+    // the catch below has to insert the sample rather than shrug.
     const hasRealKey = apiKey && !apiKey.includes('placeholder');
 
-    // Hardcoded fallback, the dashboard works out of the box with no API key.
-    // Matches the seed data: 12 months for Sunrise Cafe, Dec revenue spike,
-    // Oct payroll anomaly, Q3 marketing dip.
-    const insertFallbackSummary = () =>
-      tx.insert(schema.aiSummaries).values({
+    const stats = computeStats(rows, { trendMinPoints: 3 });
+
+    // The dashboard works out of the box with no API key.
+    const insertSampleSummary = () => {
+      const { content, transparencyMetadata } = buildSeedSummary(stats, dataset.id);
+      return tx.insert(schema.aiSummaries).values({
         orgId,
         datasetId: dataset.id,
-        content: FALLBACK_SEED_SUMMARY,
-        transparencyMetadata: {
-          statsCount: 24,
-          topCategories: ['Revenue', 'Payroll', 'Marketing'],
-          computationTimeMs: 0,
-          model: 'pre-generated',
-          promptVersion: 'v1',
-        },
-        promptVersion: 'v1',
+        content,
+        transparencyMetadata,
+        promptVersion: transparencyMetadata.promptVersion,
         isSeed: true,
       });
+    };
 
     if (!hasRealKey) {
-      await insertFallbackSummary();
-      console.info('Seed AI summary inserted (hardcoded fallback, no API key)');
+      await insertSampleSummary();
+      console.info('Seed summary inserted (sample text, no API key)');
     } else {
       try {
-        const { computeStats } = await import('../services/curation/computation.js');
         const { rankInsights } = await import('../services/curation/scoring.js');
         const { assemblePrompt } = await import('../services/curation/assembly.js');
 
@@ -180,21 +169,6 @@ async function seed() {
           timeout: 30_000, // longer timeout for seed, runs once, not on hot path
         });
 
-        const dbRows = rows.map((r, i) => ({
-          id: i + 1,
-          orgId,
-          datasetId: dataset.id,
-          sourceType: r.sourceType as 'csv',
-          category: r.category,
-          parentCategory: r.parentCategory,
-          date: r.date,
-          amount: r.amount,
-          label: r.label,
-          metadata: null,
-          createdAt: new Date(),
-        }));
-
-        const stats = computeStats(dbRows, { trendMinPoints: 3 });
         // rankInsights, not scoreInsights: assemblePrompt fills its topN slots
         // from the full ranked pool, not an already-capped one.
         const scored = rankInsights(stats);
@@ -228,10 +202,10 @@ async function seed() {
         );
       } catch (err) {
         // Leaving the org with no summary at all contradicts the promise above.
-        // A dud key, a network blip or a rate limit should degrade to the canned
-        // copy, not to an empty dashboard.
-        console.warn('Seed summary generation failed, using the fallback:', (err as Error).message);
-        await insertFallbackSummary();
+        // A dud key, a network blip or a rate limit should degrade to the sample
+        // text, not to an empty dashboard.
+        console.warn('Seed summary generation failed, using the sample text:', (err as Error).message);
+        await insertSampleSummary();
       }
     }
   });
