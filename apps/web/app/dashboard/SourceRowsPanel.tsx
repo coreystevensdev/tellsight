@@ -8,7 +8,9 @@ import { Button } from '@/components/ui/button';
 import { useSourceRows, type SourceRowView } from '@/lib/hooks/useSourceRows';
 import { formatCurrency } from './charts/formatters';
 
-const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+// A row's date is a calendar day sent as midnight UTC. In the reader's own zone it
+// would come out a day early across the Americas.
+const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 
 export interface SourceRowsPanelProps {
   datasetId: number;

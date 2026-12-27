@@ -266,6 +266,7 @@ export function QaAskBox({
         onOpenChange={(open) => !open && setOpenCiteId(null)}
         datasetId={datasetId}
         statId={openCiteId}
+        hasAuth={hasAuth}
       />
     </div>
   );

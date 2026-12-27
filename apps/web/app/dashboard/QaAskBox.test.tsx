@@ -238,13 +238,15 @@ describe('QaAskBox', () => {
   });
 
   it('renders a clickable citation marker that opens StatDetailSheet for the cited stat', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
-          data: { statType: 'total', value: 5000, detail: { kind: 'formula', expression: '$5,000', terms: [] } },
-        }),
-    } as Response);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        String(url).includes('/stat-corrections/')
+          ? Response.json({ data: [] })
+          : Response.json({
+              data: { statType: 'total', value: 5000, detail: { kind: 'formula', expression: '$5,000', terms: [] } },
+            }),
+      ),
+    );
 
     mockUseQaAnswer.mockReturnValue(
       defaultHookReturn({
@@ -267,9 +269,10 @@ describe('QaAskBox', () => {
     await waitFor(() =>
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/ai-summaries/7/stats/7%3Atotal%3ASales%3Acategory',
-        expect.objectContaining({ credentials: 'same-origin' }),
+        expect.objectContaining({ credentials: 'include' }),
       ),
     );
+    expect(await screen.findByText('Something look wrong?')).toBeInTheDocument();
   });
 
   it('strips the raw <cite> token from the rendered answer text', () => {

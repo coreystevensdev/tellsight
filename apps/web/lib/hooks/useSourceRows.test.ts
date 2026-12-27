@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useSourceRows } from './useSourceRows';
 
 afterEach(() => {
@@ -57,9 +57,49 @@ describe('useSourceRows', () => {
     await waitFor(() =>
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/ai-summaries/1/stats/1%3Atotal%3ATravel%2FMeals%3Acategory/rows?limit=25&offset=50',
-        expect.objectContaining({ credentials: 'same-origin' }),
+        expect.objectContaining({ credentials: 'include' }),
       ),
     );
+  });
+
+  it('renews a lapsed session instead of showing the refusal', async () => {
+    const data = [{ id: 1, date: '2026-01-01', category: 'Sales', parentCategory: null, amount: '100.00', label: null }];
+    const meta = { total: 1, pagination: { page: 1, pageSize: 25, totalPages: 1 } };
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ error: { message: 'Missing access token' } }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ data: {} }))
+      .mockResolvedValueOnce(Response.json({ data, meta }));
+
+    const { result } = renderHook(() => useSourceRows(1, '1:total:Sales:category', 1));
+
+    await waitFor(() => expect(result.current.status).toBe('done'));
+    expect(result.current.rows).toEqual(data);
+    expect(result.current.meta).toEqual(meta);
+    expect(fetchSpy.mock.calls[1]![0]).toBe('/api/auth/refresh');
+  });
+
+  it('keeps quiet about a request it cancelled itself', async () => {
+    const meta = { total: 30, pagination: { page: 2, pageSize: 25, totalPages: 2 } };
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            // jsdom's own signal.reason isn't an instance of the global DOMException.
+            const aborted = new DOMException('The operation was aborted.', 'AbortError');
+            init!.signal!.addEventListener('abort', () => setTimeout(() => reject(aborted), 20));
+          }),
+      )
+      .mockResolvedValueOnce(Response.json({ data: [], meta }));
+
+    const { result, rerender } = renderHook(({ page }) => useSourceRows(1, '1:total:Sales:category', page), {
+      initialProps: { page: 1 },
+    });
+    rerender({ page: 2 });
+    await waitFor(() => expect(result.current.status).toBe('done'));
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(result.current).toEqual({ status: 'done', rows: [], meta, error: null });
   });
 
   it('cancels the stale request when the page changes', async () => {
