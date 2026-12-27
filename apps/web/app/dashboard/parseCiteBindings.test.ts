@@ -161,6 +161,14 @@ describe('parseCiteBindings', () => {
     ]);
   });
 
+  it.each(['<stat id="runway"/>', '<cite id="X"/>'])('does not count a paragraph that holds only %s', (tag) => {
+    const raw = ['Revenue hit $5,000<cite id="A"/>.', tag, 'Rent took $1,200<cite id="B"/>.'].join('\n\n');
+    expect(parseCiteBindings(raw)).toEqual([
+      { paragraphIndex: 0, numberIndex: 0, statId: 'A' },
+      { paragraphIndex: 1, numberIndex: 0, statId: 'B' },
+    ]);
+  });
+
   it('does not let a forward-pending tag from one paragraph resolve against the next paragraph', () => {
     const raw = ['<cite id="X"/> up nicely', 'Revenue hit $5,000 this month.'].join('\n\n');
     expect(parseCiteBindings(raw)).toEqual([]);

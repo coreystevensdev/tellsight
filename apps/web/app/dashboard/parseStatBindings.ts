@@ -1,4 +1,5 @@
 import { statTagCapture } from 'shared/constants';
+import { splitParagraphs } from '@/lib/hooks/aiStreamProtocol';
 
 export interface StatBinding {
   paragraphIndex: number;
@@ -10,7 +11,7 @@ export interface StatBinding {
 // ComputedStat[] lives in validateStatRefs, this parser just reports what
 // the LLM emitted.
 export function parseStatBindings(rawText: string): StatBinding[] {
-  const paragraphs = rawText.split('\n\n').filter(Boolean);
+  const paragraphs = splitParagraphs(rawText);
   const bindings: StatBinding[] = [];
   for (let i = 0; i < paragraphs.length; i++) {
     const paragraph = paragraphs[i];

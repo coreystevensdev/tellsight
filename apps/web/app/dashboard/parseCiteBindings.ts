@@ -1,4 +1,5 @@
 import { citeTagCapture } from 'shared/constants';
+import { splitParagraphs } from '@/lib/hooks/aiStreamProtocol';
 import { NUMBER_PATTERN } from './numberPattern';
 
 export interface CiteBinding {
@@ -25,7 +26,7 @@ const NUMBER_OR_CITE = new RegExp(`${NUMBER_PATTERN.source}|${citeTagCapture().s
 // came from, so an LLM emitting the same source twice for one number doesn't
 // render two identical citation buttons.
 export function parseCiteBindings(rawText: string): CiteBinding[] {
-  const paragraphs = rawText.split('\n\n').filter(Boolean);
+  const paragraphs = splitParagraphs(rawText);
   const bindings: CiteBinding[] = [];
 
   for (let p = 0; p < paragraphs.length; p++) {

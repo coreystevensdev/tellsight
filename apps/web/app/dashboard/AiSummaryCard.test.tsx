@@ -932,6 +932,47 @@ describe('AiSummaryCard citation markers', () => {
       ),
     );
   });
+
+  describe('when a chart tag stands alone between two paragraphs', () => {
+    const rawText = [
+      'Revenue was $5,000<cite id="1:total:Sales:category"/> this month.',
+      '<stat id="cash_flow"/>',
+      'Rent took $1,200<cite id="1:total:Rent:category"/> of it.',
+      'Payroll took $2,300<cite id="1:total:Payroll:category"/> of it.',
+    ].join('\n\n');
+    const text = rawText.replace(/<[^>]+>/g, '');
+
+    const summaries = [
+      { kind: 'streamed', hook: { status: 'done', text, rawText }, cachedContent: undefined },
+      { kind: 'cached', hook: {}, cachedContent: rawText },
+    ];
+
+    it.each(summaries)('opens the figure behind the number clicked in a $kind summary', async ({ hook, cachedContent }) => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+        Promise.resolve(
+          Response.json({
+            data: { statType: 'total', value: 2300, detail: { kind: 'formula', expression: '$2,300', terms: [] } },
+          }),
+        ),
+      );
+      mockUseAiStream.mockReturnValue(defaultHookReturn(hook));
+
+      render(<AiSummaryCard datasetId={1} cachedContent={cachedContent} tier="pro" />);
+      fireEvent.click(screen.getByRole('button', { name: /show how \$2,300 was calculated/i }));
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+      expect(fetchSpy.mock.calls[0]![0]).toBe('/api/ai-summaries/1/stats/1%3Atotal%3APayroll%3Acategory');
+    });
+
+    it.each(summaries)('draws the chart under the paragraph it followed in a $kind summary', ({ hook, cachedContent }) => {
+      mockUseAiStream.mockReturnValue(defaultHookReturn(hook));
+
+      render(<AiSummaryCard datasetId={1} cachedContent={cachedContent} tier="pro" />);
+
+      const chart = screen.getByRole('button', { name: /open revenue vs\. expenses drill-down/i });
+      expect(chart.closest('p')!.previousElementSibling).toHaveTextContent('Revenue was $5,000 this month.');
+    });
+  });
 });
 
 describe('AiSummaryCard withheld summary', () => {

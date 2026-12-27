@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { ANALYTICS_EVENTS } from 'shared/constants';
 import { trackClientEvent } from '@/lib/analytics';
 import { useIsMobile } from '@/lib/hooks/useIsMobile';
-import { stripDisplayTags } from '@/lib/hooks/useAiStream';
+import { splitParagraphs, stripDisplayTags } from '@/lib/hooks/aiStreamProtocol';
 import { InsightChartSheet } from './InsightChartSheet';
 import { parseCiteBindings, type CiteBinding } from './parseCiteBindings';
 import { parseStatBindings, type StatBinding } from './parseStatBindings';
@@ -28,7 +28,7 @@ export function useAiSummaryDetails(sourceText: string, ready: boolean) {
   );
 
   const openStat = (statId: string, paragraphIndex: number) => {
-    const paragraphs = stripDisplayTags(sourceText).split('\n\n').filter(Boolean);
+    const paragraphs = splitParagraphs(stripDisplayTags(sourceText));
     setOpenStatId(statId);
     setOpenParagraphText(paragraphs[paragraphIndex] ?? '');
     trackClientEvent(ANALYTICS_EVENTS.INSIGHT_CHART_OPENED, {

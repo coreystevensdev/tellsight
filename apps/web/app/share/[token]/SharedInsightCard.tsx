@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { AI_DISCLAIMER, stripAllDisplayTags } from 'shared/constants';
+import { splitParagraphs } from '@/lib/hooks/aiStreamProtocol';
 
 interface SharedInsightCardProps {
   orgName: string;
@@ -12,8 +13,7 @@ interface SharedInsightCardProps {
 // raw markup never leaks into the shared view, even for cached summaries
 // generated under prompt v1.4+.
 function SummaryText({ text }: { text: string }) {
-  const stripped = stripAllDisplayTags(text);
-  const paragraphs = stripped.split('\n\n').filter(Boolean);
+  const paragraphs = splitParagraphs(stripAllDisplayTags(text));
 
   return (
     <div className="max-w-prose text-base leading-[1.6] md:text-[17px] md:leading-[1.8] [&>p+p]:mt-[1.5em]">
