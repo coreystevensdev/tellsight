@@ -118,6 +118,41 @@ describe('useStatCorrections', () => {
     expect(result.current.corrections).toEqual([]);
   });
 
+  it('renews a lapsed session before listing corrections', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ error: { message: 'Missing access token' } }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ data: {} }))
+      .mockResolvedValueOnce(Response.json({ data: [sampleCorrection] }));
+
+    const { result } = renderHook(() => useStatCorrections(7, '7:runway:_:_'));
+
+    await waitFor(() => expect(result.current.status).toBe('done'));
+    expect(result.current.corrections).toEqual([sampleCorrection]);
+  });
+
+  // Writing a note takes longer than reading one, so the session can lapse
+  // between opening the form and sending it. The note must not be lost.
+  it('renews a lapsed session and still sends the note', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ data: [] }))
+      .mockResolvedValueOnce(Response.json({ error: { message: 'Missing access token' } }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ data: {} }))
+      .mockResolvedValueOnce(Response.json({ data: sampleCorrection }));
+
+    const { result } = renderHook(() => useStatCorrections(7, '7:runway:_:_'));
+    await waitFor(() => expect(result.current.status).toBe('done'));
+
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.submitCorrection('Double-counts the SBA loan', false);
+    });
+
+    expect(ok).toBe(true);
+    expect(result.current.corrections).toEqual([sampleCorrection]);
+    expect(fetchSpy.mock.calls[3]![1]?.body).toBe(fetchSpy.mock.calls[1]![1]?.body);
+  });
+
   it('submitCorrection is a no-op when statId is null', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ data: [] }) } as Response);
 

@@ -261,7 +261,7 @@ describe('StatDetailSheet', () => {
     });
 
     render(
-      <StatDetailSheet open={true} onOpenChange={() => {}} datasetId={7} statId="7:total:Sales:category" />,
+      <StatDetailSheet open={true} onOpenChange={() => {}} datasetId={7} statId="7:total:Sales:category" hasAuth />,
     );
 
     expect(screen.getByTestId('stat-correction-form')).toBeInTheDocument();
@@ -270,11 +270,26 @@ describe('StatDetailSheet', () => {
     );
   });
 
+  it('leaves the correction form out for a signed-out reader, who has nowhere to save one', () => {
+    mockUseStatDetail.mockReturnValue({
+      status: 'done',
+      data: { statType: 'total', value: 100, detail: { kind: 'formula', expression: '$100', terms: [] } },
+      error: null,
+    });
+
+    render(
+      <StatDetailSheet open={true} onOpenChange={() => {}} datasetId={7} statId="7:total:Sales:category" />,
+    );
+
+    expect(screen.getByText('$100')).toBeInTheDocument();
+    expect(screen.queryByTestId('stat-correction-form')).not.toBeInTheDocument();
+  });
+
   it('does not render the correction form while the citation is loading', () => {
     mockUseStatDetail.mockReturnValue({ status: 'loading', data: null, error: null });
 
     render(
-      <StatDetailSheet open={true} onOpenChange={() => {}} datasetId={1} statId="1:total:Sales:category" />,
+      <StatDetailSheet open={true} onOpenChange={() => {}} datasetId={1} statId="1:total:Sales:category" hasAuth />,
     );
 
     expect(screen.queryByTestId('stat-correction-form')).not.toBeInTheDocument();

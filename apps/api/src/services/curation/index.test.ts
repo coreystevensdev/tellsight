@@ -834,3 +834,50 @@ describe('cash forecast end-to-end pipeline', () => {
     expect(result.user).not.toMatch(/Cash Forecast:/);
   });
 });
+
+// The landing page tells visitors which single details can reach Claude. This
+// renders every stat the rows produce, not only the top eight, and holds the
+// page to that list.
+describe('single-row details in the prompt', () => {
+  it('carries an unusual amount, a category range and the biggest customer, and no other row detail', async () => {
+    const row = (
+      month: number,
+      day: number,
+      side: 'Income' | 'Expenses',
+      amount: number,
+      label: string,
+      counterparty: string | null,
+    ) => ({
+      category: side === 'Income' ? 'Catering' : 'Supplies',
+      parentCategory: side,
+      date: new Date(Date.UTC(2026, month - 1, day, 12)),
+      amount: amount.toFixed(2),
+      label,
+      counterparty,
+    });
+
+    const rows = Array.from({ length: 12 }, (_, i) => i + 1).flatMap((month) => [
+      row(month, 3, 'Income', 9_000, 'Invoice 4471', 'Harbor Street Hotel'),
+      row(month, 11, 'Income', 2_100, 'Invoice 4472', 'Delgado Bakery'),
+      row(month, 17, 'Expenses', 430 + month, 'Flour and sugar', 'Okafor Mills'),
+      row(month, 19, 'Expenses', month === 5 ? 6_218.37 : 455 + month, 'Walk-in freezer repair', null),
+    ]);
+
+    const { computeStats } = await import('./computation.js');
+    const { assemblePrompt } = await import('./assembly.js');
+
+    const breakdown = { novelty: 1, actionability: 1, specificity: 1 };
+    const prompt = computeStats(rows)
+      .map((stat) => assemblePrompt([{ stat, score: 1, breakdown }], 1).user)
+      .join('\n');
+
+    expect(prompt).toContain('[Supplies] Anomaly (2026-05): $6218.37');
+    expect(prompt).toContain('range: $431 to $6218');
+    expect(prompt).toContain('Harbor Street Hotel accounts for');
+
+    for (const detail of ['Delgado', 'Okafor', 'Invoice', 'Flour', 'freezer']) {
+      expect(prompt).not.toContain(detail);
+    }
+    expect(prompt).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+});

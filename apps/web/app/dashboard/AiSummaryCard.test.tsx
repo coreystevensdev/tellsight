@@ -832,9 +832,37 @@ describe('AiSummaryCard citation markers', () => {
     await waitFor(() =>
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/ai-summaries/1/stats/1%3Atotal%3ASales%3Acategory',
-        expect.objectContaining({ credentials: 'same-origin' }),
+        expect.objectContaining({ credentials: 'include' }),
       ),
     );
+  });
+
+  it.each([
+    { who: 'a signed-in reader', hasAuth: true, offered: 1 },
+    { who: 'a signed-out visitor', hasAuth: false, offered: 0 },
+  ])('shows $who the working, with the correction form offered $offered times', async ({ hasAuth, offered }) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      Promise.resolve(
+        String(url).includes('/stat-corrections/')
+          ? Response.json({ data: [] })
+          : Response.json({
+              data: { statType: 'total', value: 5000, detail: { kind: 'formula', expression: '$5,000 in all', terms: [] } },
+            }),
+      ),
+    );
+    mockUseAiStream.mockReturnValue(
+      defaultHookReturn({
+        status: 'done',
+        text: 'Revenue hit $5,000 this month.',
+        rawText: 'Revenue hit $5,000<cite id="1:total:Sales:category"/> this month.',
+      }),
+    );
+
+    render(<AiSummaryCard datasetId={1} hasAuth={hasAuth} />);
+    fireEvent.click(screen.getByRole('button', { name: /show how \$5,000 was calculated/i }));
+
+    expect(await screen.findByText('$5,000 in all')).toBeInTheDocument();
+    expect(screen.queryAllByText('Something look wrong?')).toHaveLength(offered);
   });
 
   it('renders two independently clickable markers for two citations in the same paragraph', () => {
@@ -892,7 +920,7 @@ describe('AiSummaryCard citation markers', () => {
     await waitFor(() =>
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/ai-summaries/1/stats/1%3Atotal%3ASales%3Acategory',
-        expect.objectContaining({ credentials: 'same-origin' }),
+        expect.objectContaining({ credentials: 'include' }),
       ),
     );
 
@@ -900,7 +928,7 @@ describe('AiSummaryCard citation markers', () => {
     await waitFor(() =>
       expect(fetchSpy).toHaveBeenCalledWith(
         '/api/ai-summaries/1/stats/1%3Atotal%3ASales%3Aother',
-        expect.objectContaining({ credentials: 'same-origin' }),
+        expect.objectContaining({ credentials: 'include' }),
       ),
     );
   });
