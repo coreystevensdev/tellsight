@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, type ProxyConfig } from 'next/server';
 import { decodeJwt, jwtVerify } from 'jose';
 import { webEnv } from '@/lib/config';
 
@@ -32,25 +32,6 @@ function isAdminRoute(pathname: string) {
 
 function matches(pathname: string, routes: string[]) {
   return routes.some((route) => pathname === route || pathname.startsWith(`${route}/`));
-}
-
-// Prefetches fire on hover and on viewport entry. Rotating the refresh token for
-// a page the user may never open would hand the rotated cookie to a request whose
-// response the router can discard, and two prefetches in flight at once present
-// the same token twice, which the API reads as reuse and answers by revoking
-// every session the user has.
-//
-// The cost is paid on /dashboard, which is public: an unminted prefetch draws
-// the charts route's 401 and page.tsx answers it as a visitor, so the payload
-// is the seed org's. Not reachable by clicking the link, since page segments
-// are not reused from the client cache for a Link navigation, only for browser
-// back and forward. Minting here instead would trade that for the reuse
-// revocation above, which is the worse of the two.
-function isPrefetch(request: NextRequest) {
-  return (
-    request.headers.get('next-router-prefetch') === '1' ||
-    request.headers.get('purpose') === 'prefetch'
-  );
 }
 
 function nameValue(setCookie: string): [string, string] | null {
@@ -110,11 +91,8 @@ async function mintSession(request: NextRequest): Promise<string[] | null> {
         ...(callerAddress ? { 'x-forwarded-for': callerAddress } : {}),
       },
     });
-    // Includes 409 REFRESH_RACE, where a sibling request rotated this token
-    // first. Falling through unminted is correct and the retry that looks
-    // tempting is not: this request still holds the token the winner revoked,
-    // so presenting it again is reuse and takes every session down. The browser
-    // has the winner's cookie by the next navigation.
+    // Includes 409 REFRESH_RACE: the token was replaced or signed out seconds
+    // ago, so newer cookies may be on their way and these must not be cleared.
     //
     // 401 is the one failure that comes back with cookies: the API clears a
     // refresh token that can never mint. This call is server to server, so
@@ -136,7 +114,7 @@ export async function proxy(request: NextRequest) {
   let token = request.cookies.get(ACCESS_TOKEN)?.value;
   let minted: string[] | null = null;
 
-  if (matches(pathname, SESSION_ROUTES) && !isPrefetch(request) && !(await isUsable(token, secret))) {
+  if (matches(pathname, SESSION_ROUTES) && !(await isUsable(token, secret))) {
     minted = await mintSession(request);
     if (minted) {
       for (const line of minted) {
@@ -190,12 +168,19 @@ export async function proxy(request: NextRequest) {
   return finish(minted ? NextResponse.next({ request }) : NextResponse.next());
 }
 
-export const config = {
+// The router prefetches every link on screen, and renewing for each would spend
+// the ten refreshes a minute allows. They are left out here because Next deletes
+// next-router-prefetch before proxy() runs. Forging it skips the redirects above
+// and gets a page with no data in it: the API authorizes every read itself.
+//
+// /admin stays in. Its loading.tsx makes a prefetch draw the signed-in page
+// header as well, and that needs the session.
+export const config: ProxyConfig = {
   matcher: [
-    '/upload/:path*',
-    '/billing/:path*',
     '/admin/:path*',
-    '/settings/:path*',
-    '/dashboard/:path*',
+    {
+      source: '/(upload|billing|settings|dashboard)/:path*',
+      missing: [{ type: 'header', key: 'next-router-prefetch' }],
+    },
   ],
 };

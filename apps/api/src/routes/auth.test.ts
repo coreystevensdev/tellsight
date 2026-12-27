@@ -11,8 +11,7 @@ const mockBuildGoogleAuthUrl = vi.fn();
 const mockHandleGoogleCallback = vi.fn();
 const mockCreateTokenPair = vi.fn();
 const mockRotateRefreshToken = vi.fn();
-const mockFindByHash = vi.fn();
-const mockRevokeToken = vi.fn();
+const mockEndSession = vi.fn();
 const mockSignUpWithPassword = vi.fn();
 const mockLogInWithPassword = vi.fn();
 const mockRequestPasswordReset = vi.fn();
@@ -33,6 +32,7 @@ vi.mock('../services/auth/index.js', () => ({
   handleGoogleCallback: mockHandleGoogleCallback,
   createTokenPair: mockCreateTokenPair,
   rotateRefreshToken: mockRotateRefreshToken,
+  endSession: mockEndSession,
   signUpWithPassword: mockSignUpWithPassword,
   logInWithPassword: mockLogInWithPassword,
   requestPasswordReset: mockRequestPasswordReset,
@@ -41,11 +41,6 @@ vi.mock('../services/auth/index.js', () => ({
 
 vi.mock('../services/email/index.js', () => ({
   sendEmail: mockSendEmail,
-}));
-
-vi.mock('../db/queries/refreshTokens.js', () => ({
-  findByHash: mockFindByHash,
-  revokeToken: mockRevokeToken,
 }));
 
 vi.mock('../config.js', () => ({
@@ -327,9 +322,9 @@ describe('auth routes', () => {
       expect(cleared).toContain('refresh_token');
     });
 
-    // The winner of the race already set a fresh pair on its own response.
-    // Clearing here would land after it and sign the user out.
-    it('leaves the cookies alone when the rotation lost a race', async () => {
+    // Another response may have set a newer pair already. Clearing here would
+    // land after it and sign the user out.
+    it('leaves the cookies alone when the token was replaced moments ago', async () => {
       const { RefreshRaceError } = await import('../lib/appError.js');
       mockRotateRefreshToken.mockRejectedValueOnce(new RefreshRaceError());
 
@@ -346,11 +341,7 @@ describe('auth routes', () => {
   describe('POST /auth/logout', () => {
     it('revokes refresh token and clears all auth cookies', async () => {
       const rawToken = 'a'.repeat(64);
-      const { createHash } = await import('node:crypto');
-      const expectedHash = createHash('sha256').update(rawToken).digest('hex');
-
-      mockFindByHash.mockResolvedValueOnce({ id: 5, userId: 1 });
-      mockRevokeToken.mockResolvedValueOnce({});
+      mockEndSession.mockResolvedValueOnce({ userId: 1, orgId: 10 });
 
       const res = await fetch(`${baseUrl}/auth/logout`, {
         method: 'POST',
@@ -361,8 +352,11 @@ describe('auth routes', () => {
 
       expect(res.status).toBe(200);
       expect(body.data.success).toBe(true);
-      expect(mockFindByHash).toHaveBeenCalledWith(expectedHash, expect.anything());
-      expect(mockRevokeToken).toHaveBeenCalledWith(5, expect.anything());
+      expect(mockEndSession).toHaveBeenCalledWith(rawToken);
+      expect(mockAudit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ action: 'auth.logout', userId: 1, orgId: 10 }),
+      );
 
       const raw = res.headers.getSetCookie?.() ?? [];
       const clearedNames = raw
@@ -381,7 +375,7 @@ describe('auth routes', () => {
 
       expect(res.status).toBe(200);
       expect(body.data.success).toBe(true);
-      expect(mockFindByHash).not.toHaveBeenCalled();
+      expect(mockEndSession).not.toHaveBeenCalled();
 
       const raw = res.headers.getSetCookie?.() ?? [];
       const clearedNames = raw
