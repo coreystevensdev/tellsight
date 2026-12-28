@@ -6,7 +6,7 @@ import { AuthenticationError } from '../lib/appError.js';
 export async function authMiddleware(req: Request, _res: Response, next: NextFunction) {
   const token = req.cookies?.[AUTH.COOKIE_NAMES.ACCESS_TOKEN];
   if (!token) {
-    throw new AuthenticationError('Missing access token');
+    throw new AuthenticationError();
   }
 
   // verifyAccessToken throws AuthenticationError on invalid/expired tokens

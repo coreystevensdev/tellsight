@@ -1,7 +1,7 @@
 # Tellsight
 
 [![CI](https://github.com/coreystevensdev/tellsight/actions/workflows/ci.yml/badge.svg)](https://github.com/coreystevensdev/tellsight/actions/workflows/ci.yml)
-<img src="https://img.shields.io/badge/tests-6%2C433-brightgreen" alt="6,433 tests">
+<img src="https://img.shields.io/badge/tests-6%2C446-brightgreen" alt="6,446 tests">
 
 Tellsight shows a small business where its money goes, then explains what changed in plain English.
 

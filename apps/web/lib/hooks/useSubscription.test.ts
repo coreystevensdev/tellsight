@@ -3,12 +3,6 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { SWRConfig } from 'swr';
 
-import { attemptRefresh } from '@/lib/api-client';
-
-vi.mock('@/lib/api-client', () => ({
-  attemptRefresh: vi.fn(),
-}));
-
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
 
@@ -51,7 +45,7 @@ describe('useSubscription', () => {
 
     expect(result.current.tier).toBe('free');
     expect(result.current.isPro).toBe(false);
-    expect(attemptRefresh).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
   // Found in production 2026-09-13: a Pro tab left open past the 15-minute access
@@ -59,9 +53,9 @@ describe('useSubscription', () => {
   // then blurred a summary that had already been generated and paid for, and the
   // pro-to-free watcher in DashboardShell announced the subscription had ended.
   it('refreshes and re-asks when the tier call returns 401', async () => {
-    vi.mocked(attemptRefresh).mockResolvedValueOnce(true);
     mockFetch
       .mockReturnValueOnce(jsonResponse({ error: 'expired' }, 401))
+      .mockReturnValueOnce(jsonResponse({}))
       .mockReturnValueOnce(jsonResponse({ data: { tier: 'pro' } }));
 
     const { useSubscription } = await import('./useSubscription.js');
@@ -70,14 +64,13 @@ describe('useSubscription', () => {
     await waitFor(() => expect(result.current.tier).toBe('pro'));
 
     expect(result.current.isPro).toBe(true);
-    expect(attemptRefresh).toHaveBeenCalledTimes(1);
-    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(mockFetch.mock.calls[1]![0]).toBe('/api/auth/refresh');
   });
 
   // A refresh token that is itself dead is a real end of session, so this one
-  // still falls closed, and without a second request.
+  // still falls closed, and without asking for the tier again.
   it('falls back to free when the refresh after a 401 fails', async () => {
-    vi.mocked(attemptRefresh).mockResolvedValueOnce(false);
     mockFetch.mockReturnValue(jsonResponse({ error: 'expired' }, 401));
 
     const { useSubscription } = await import('./useSubscription.js');
@@ -87,7 +80,7 @@ describe('useSubscription', () => {
 
     expect(result.current.tier).toBe('free');
     expect(result.current.isPro).toBe(false);
-    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls.map(([url]) => url)).toEqual(['/api/subscriptions', '/api/auth/refresh']);
   });
 
   // Same branch from the other side: a 200 whose body is not the shape we expect

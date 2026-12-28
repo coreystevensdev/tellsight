@@ -41,12 +41,12 @@ beforeEach(() => {
 });
 
 describe('EmailSettingsPage (RSC)', () => {
-  it('redirects to /login?next=/settings/email when access-token cookie is missing', async () => {
+  it('redirects to /login?redirect=/settings/email when access-token cookie is missing', async () => {
     mockCookiesGet.mockReturnValueOnce(undefined);
 
     await expect(EmailSettingsPage()).rejects.toThrow('NEXT_REDIRECT');
 
-    expect(mockRedirect).toHaveBeenCalledWith('/login?next=/settings/email');
+    expect(mockRedirect).toHaveBeenCalledWith('/login?redirect=/settings/email');
     expect(mockApiServer).not.toHaveBeenCalled();
   });
 

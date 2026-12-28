@@ -41,12 +41,12 @@ beforeEach(() => {
 });
 
 describe('AlertRulesPage (RSC)', () => {
-  it('redirects to /login?next=/settings/alerts when access-token cookie is missing', async () => {
+  it('redirects to /login?redirect=/settings/alerts when access-token cookie is missing', async () => {
     mockCookiesGet.mockReturnValueOnce(undefined);
 
     await expect(AlertRulesPage()).rejects.toThrow('NEXT_REDIRECT');
 
-    expect(mockRedirect).toHaveBeenCalledWith('/login?next=/settings/alerts');
+    expect(mockRedirect).toHaveBeenCalledWith('/login?redirect=/settings/alerts');
     expect(mockApiServer).not.toHaveBeenCalled();
   });
 

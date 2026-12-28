@@ -177,6 +177,24 @@ describe('logging out', () => {
   });
 });
 
+// The reset arrives while a renewal holds the row, so the token that renewal is
+// about to write doesn't exist yet and can't be ended in the same pass.
+it('leaves nobody signed in when a password reset meets a renewal', async () => {
+  const { userId, laptop } = await signInTwice();
+
+  const both = await dbAdmin.transaction(async (tx) => {
+    await tx.select().from(refreshTokens).where(eq(refreshTokens.tokenHash, hashOf(laptop))).for('update');
+    const renewal = rotateRefreshToken(laptop);
+    await queuedForARowLock(1);
+    const reset = revokeAllForUser(userId, dbAdmin);
+    await queuedForARowLock(2);
+    return [renewal, reset];
+  });
+  await Promise.all(both);
+
+  expect(await liveTokens(userId)).toEqual([]);
+});
+
 // Taken for theft, the phone would sign the laptop out again, and the laptop's
 // dead token would then do the same to the phone, back and forth for good.
 it('lets an old device come back after a password reset without ending the new session', async () => {

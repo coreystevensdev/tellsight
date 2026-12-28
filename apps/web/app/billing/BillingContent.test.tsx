@@ -188,3 +188,23 @@ describe('demo billing notice', () => {
     expect(screen.getByRole('button', { name: /Manage Subscription/ })).toBeInTheDocument();
   });
 });
+
+describe('BillingContent when the 15 minutes are up', () => {
+  it.each([
+    ['checkout', 'free', /Upgrade to Pro/, 'checkoutUrl'],
+    ['the portal', 'pro', /Manage Subscription/, 'portalUrl'],
+  ])('renews the session and still opens %s', async (_page, tier, button, field) => {
+    useSubscription.mockReturnValue({ tier, isLoading: false });
+    fetchMock
+      .mockResolvedValueOnce(json({}, 401))
+      .mockResolvedValueOnce(json({}))
+      .mockResolvedValueOnce(json({ data: { [field]: 'https://stripe.test/session' } }));
+
+    const user = userEvent.setup({ delay: null });
+    render(<BillingContent />);
+    await user.click(screen.getByRole('button', { name: button }));
+
+    await waitFor(() => expect(window.location.href).toBe('https://stripe.test/session'));
+    expect(fetchMock.mock.calls[1]![0]).toBe('/api/auth/refresh');
+  });
+});

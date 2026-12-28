@@ -40,8 +40,8 @@ async function postRefresh(): Promise<boolean> {
 }
 
 // Concurrent 401s share one in-flight refresh, so a page full of requests spends
-// one of the ten a minute allows. The dedup lives here rather than in apiClient()
-// because SSE and XHR callers need the same flow and can't route through it.
+// one of the ten a minute allows. Exported for the upload, which needs XHR for its
+// progress bar and can't go through fetchWithSession.
 export function attemptRefresh(): Promise<boolean> {
   if (!refreshPromise) {
     refreshPromise = postRefresh().finally(() => {
@@ -49,6 +49,13 @@ export function attemptRefresh(): Promise<boolean> {
     });
   }
   return refreshPromise;
+}
+
+// For callers that need the Response itself, such as streams and fetchers that
+// fall back instead of throwing.
+export async function fetchWithSession(input: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(input, init);
+  return response.status === 401 && (await attemptRefresh()) ? fetch(input, init) : response;
 }
 
 export async function apiClient<T>(
@@ -71,11 +78,7 @@ export async function apiClient<T>(
   // reader was being shown "Failed to fetch".
   let response: Response;
   try {
-    response = await fetch(url, fetchOptions);
-
-    if (response.status === 401 && (await attemptRefresh())) {
-      response = await fetch(url, fetchOptions);
-    }
+    response = await fetchWithSession(url, fetchOptions);
   } catch {
     throw new ApiClientError(
       'Could not reach the server. Check your connection and try again.',
