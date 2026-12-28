@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { StatDetailResponse } from 'shared/types';
 
-import { apiClient } from '@/lib/api-client';
+import { ApiClientError, apiClient } from '@/lib/api-client';
 
 export type StatDetailStatus = 'idle' | 'loading' | 'error' | 'done';
 
@@ -11,6 +11,13 @@ export interface UseStatDetailResult {
   status: StatDetailStatus;
   data: StatDetailResponse | null;
   error: string | null;
+}
+
+export function citationError(err: unknown, fallback: string): string {
+  if (err instanceof ApiClientError && err.status === 401) {
+    return 'Your session ended. Sign in again to see where this figure comes from.';
+  }
+  return err instanceof Error ? err.message : fallback;
 }
 
 // Ids are colon-delimited and categories are free-form CSV text that can
@@ -55,7 +62,7 @@ export function useStatDetail(datasetId: number | null, statId: string | null): 
       .catch((err) => {
         // apiClient reports an abort as a network failure, so the error can't say which it was.
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Could not load that stat.');
+        setError(citationError(err, 'Could not load that stat.'));
         setStatus('error');
       });
 

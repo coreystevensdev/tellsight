@@ -18,9 +18,7 @@ export interface UseStatCorrectionsResult {
   submitCorrection: (note: string, appliesGoingForward: boolean) => Promise<boolean>;
 }
 
-// Fetches every correction for the dataset (not filtered server-side by
-// statId), the drawer filters to the open citation's rows itself, so
-// re-opening a sibling citation in the same dataset doesn't refetch.
+// Returns every correction on the dataset. The form keeps the ones for the open citation.
 export function useStatCorrections(datasetId: number | null, statId: string | null): UseStatCorrectionsResult {
   const [submitStatus, setSubmitStatus] = useState<SubmitStatus>('idle');
   const [submitError, setSubmitError] = useState<string | null>(null);

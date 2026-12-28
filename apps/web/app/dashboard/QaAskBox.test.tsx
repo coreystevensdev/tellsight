@@ -275,6 +275,38 @@ describe('QaAskBox', () => {
     expect(await screen.findByText('Something look wrong?')).toBeInTheDocument();
   });
 
+  it('opens the figure behind the number clicked when a citation stands alone between two paragraphs', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(
+        Response.json({
+          data: { statType: 'total', value: 2300, detail: { kind: 'formula', expression: '$2,300', terms: [] } },
+        }),
+      ),
+    );
+    mockUseQaAnswer.mockReturnValue(
+      defaultHookReturn({
+        status: 'answered',
+        answer: {
+          answer: [
+            'Revenue hit $5,000<cite id="7:total:Sales:category"/>.',
+            '<cite id="7:total:_:overall"/>',
+            'Rent took $1,200<cite id="7:total:Rent:category"/>.',
+            'Payroll took $2,300<cite id="7:total:Payroll:category"/>.',
+          ].join('\n\n'),
+          citedStatIds: [],
+          termination: 'answered',
+          turnCount: 1,
+        },
+      }),
+    );
+
+    render(<QaAskBox datasetId={7} hasAuth />);
+    fireEvent.click(screen.getByRole('button', { name: /show how \$2,300 was calculated/i }));
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    expect(fetchSpy.mock.calls[0]![0]).toBe('/api/ai-summaries/7/stats/7%3Atotal%3APayroll%3Acategory');
+  });
+
   it('strips the raw <cite> token from the rendered answer text', () => {
     mockUseQaAnswer.mockReturnValue(
       defaultHookReturn({

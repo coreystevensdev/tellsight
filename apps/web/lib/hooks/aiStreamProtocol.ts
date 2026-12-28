@@ -62,6 +62,37 @@ export function stripDisplayTags(raw: string): string {
   return stripCiteTags(stripStatTags(raw));
 }
 
+const TAG = [statTagGlobal(), citeTagGlobal(), citeClosingTagGlobal()]
+  .map((tag) => tag.source)
+  .join('|');
+// A line of nothing but tags is a blank line once they're stripped, so it ends a paragraph too.
+// The group keeps those tags in what split() returns.
+const PARAGRAPH_BREAK = new RegExp(`\\n((?:${TAG})*)\\n`);
+
+const hasChart = (text: string) => statTagGlobal().test(text);
+
+// The parsers count paragraphs with the tags in and the page counts them with the tags gone, so
+// both have to split here. Nothing is drawn for a paragraph of only tags. Its tags join the
+// paragraph before it, or the next one when there is none before or that one has its chart already.
+export function splitParagraphs(text: string): string[] {
+  const paragraphs: string[] = [];
+  let waiting = '';
+
+  for (const piece of text.split(PARAGRAPH_BREAK)) {
+    const before = paragraphs.at(-1);
+    if (stripDisplayTags(piece).trim()) {
+      paragraphs.push(waiting + piece);
+      waiting = '';
+    } else if (before === undefined || (hasChart(before) && hasChart(piece))) {
+      waiting += piece;
+    } else {
+      paragraphs[paragraphs.length - 1] = before + piece;
+    }
+  }
+
+  return paragraphs;
+}
+
 export function streamReducer(state: StreamState, action: StreamAction): StreamState {
   switch (action.type) {
     case 'START':

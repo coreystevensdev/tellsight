@@ -76,6 +76,17 @@ describe('useStatDetail', () => {
     expect(fetchSpy.mock.calls[1]![0]).toBe('/api/auth/refresh');
   });
 
+  it('says the session ended when it cannot be renewed', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(Response.json({ error: { message: 'Missing access token' } }, { status: 401 })),
+    );
+
+    const { result } = renderHook(() => useStatDetail(1, '1:total:Sales:category'));
+
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    expect(result.current.error).toBe('Your session ended. Sign in again to see where this figure comes from.');
+  });
+
   it('keeps quiet about a request it cancelled itself', async () => {
     const data = { statType: 'total', value: 100, detail: { kind: 'formula', expression: '$100', terms: [] } };
     vi.spyOn(globalThis, 'fetch')

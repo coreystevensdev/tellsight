@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { stripAllDisplayTags } from 'shared/constants';
 import { streamReducer, stripStatTags, stripCiteTags, stripDisplayTags, useAiStream, type StreamState } from './useAiStream';
+import { splitParagraphs } from './aiStreamProtocol';
 
 const idle: StreamState = {
   status: 'idle',
@@ -342,6 +343,24 @@ describe('stripDisplayTags', () => {
       const shown = stripDisplayTags(raw);
       expect(stripAllDisplayTags(raw).slice(0, shown.length)).toBe(shown);
     }
+  });
+});
+
+describe('splitParagraphs', () => {
+  const words = (paragraphs: string[]) =>
+    paragraphs.map((paragraph) => stripDisplayTags(paragraph).replace(/\s+/g, ' ').trim());
+
+  it.each([
+    { tags: 'inside the text', raw: 'Cash <stat id="runway"/> fell.\n\nRent <cite id="1:rent:_:_"/> held.' },
+    { tags: 'in a paragraph of their own', raw: 'Cash fell.\n\n<stat id="runway"/><cite id="1:rent:_:_"/>\n\nRent held.' },
+    { tags: 'alone with spaces around them', raw: 'Cash fell.\n\n <stat id="runway"/> \n\nRent held.' },
+    { tags: 'on a line of their own', raw: 'Cash fell.\n<stat id="runway"/>\nRent held.' },
+    { tags: 'before the first paragraph', raw: '<stat id="runway"/>\n\nCash fell.\n\nRent held.' },
+    { tags: 'after the last paragraph', raw: 'Cash fell.\n\nRent held.\n\n<stat id="runway"/>' },
+    { tags: 'half arrived', raw: 'Cash fell.\n\nRent held.\n\n<stat id="run' },
+  ])('finds the same paragraphs before and after tags $tags are stripped', ({ raw }) => {
+    expect(words(splitParagraphs(raw))).toEqual(['Cash fell.', 'Rent held.']);
+    expect(words(splitParagraphs(stripDisplayTags(raw)))).toEqual(['Cash fell.', 'Rent held.']);
   });
 });
 

@@ -1,3 +1,5 @@
+import { SAMPLE_PROMPT_VERSION } from 'shared/constants';
+
 import { statInstanceId } from '../services/curation/computation.js';
 import { StatType, type ComputedStat, type TransparencyMetadata } from '../services/curation/types.js';
 
@@ -36,7 +38,7 @@ export function buildSeedSummary(
       insightCount: cited.length,
       // Nothing was ranked, so there are no weights to report.
       scoringWeights: { novelty: 0, actionability: 0, specificity: 0 },
-      promptVersion: 'sample',
+      promptVersion: SAMPLE_PROMPT_VERSION,
       generatedAt: new Date().toISOString(),
       suppressedForSampleSize: 0,
     },
