@@ -52,10 +52,12 @@ describe('useShareInsight', () => {
 
     const { result } = renderHook(() => useShareInsight(ref));
 
+    let isReady = false;
     await act(async () => {
-      await result.current.generatePng();
+      isReady = await result.current.generatePng();
     });
 
+    expect(isReady).toBe(true);
     expect(result.current.status).toBe('done');
     expect(mockToPng).toHaveBeenCalledWith(ref.current);
   });
@@ -67,7 +69,7 @@ describe('useShareInsight', () => {
 
     const { result } = renderHook(() => useShareInsight(ref));
 
-    let generatePromise: Promise<void>;
+    let generatePromise: Promise<boolean>;
     act(() => {
       generatePromise = result.current.generatePng();
     });
@@ -88,7 +90,7 @@ describe('useShareInsight', () => {
 
     const { result } = renderHook(() => useShareInsight(ref, { timeoutMs: 500 }));
 
-    let generatePromise: Promise<void>;
+    let generatePromise: Promise<boolean>;
     act(() => {
       generatePromise = result.current.generatePng();
     });
@@ -97,7 +99,7 @@ describe('useShareInsight', () => {
 
     await act(async () => {
       vi.advanceTimersByTime(500);
-      await generatePromise!.catch(() => {});
+      expect(await generatePromise!).toBe(false);
     });
 
     expect(result.current.status).toBe('error');
@@ -110,7 +112,7 @@ describe('useShareInsight', () => {
     const { result } = renderHook(() => useShareInsight(ref));
 
     await act(async () => {
-      await result.current.generatePng().catch(() => {});
+      await result.current.generatePng();
     });
 
     expect(result.current.status).toBe('error');
@@ -122,7 +124,7 @@ describe('useShareInsight', () => {
     const { result } = renderHook(() => useShareInsight(ref));
 
     await act(async () => {
-      await result.current.generatePng().catch(() => {});
+      await result.current.generatePng();
     });
 
     expect(result.current.status).toBe('error');
@@ -158,7 +160,7 @@ describe('useShareInsight', () => {
     createSpy.mockRestore();
   });
 
-  it('skips regeneration when PNG is already cached', async () => {
+  it('captures the page again each time, so a changed chart is not shared as it was', async () => {
     mockToPng.mockResolvedValue('data:image/png;base64,first');
     const ref = { current: makeNode() };
 
@@ -172,8 +174,35 @@ describe('useShareInsight', () => {
     await act(async () => {
       await result.current.generatePng();
     });
-    // still only 1 call, cached
-    expect(mockToPng).toHaveBeenCalledTimes(1);
+    expect(mockToPng).toHaveBeenCalledTimes(2);
+  });
+
+  it('has nothing to download once a later capture fails', async () => {
+    mockToPng.mockResolvedValueOnce('data:image/png;base64,first').mockRejectedValueOnce(new Error('canvas tainted'));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { result } = renderHook(() => useShareInsight({ current: makeNode() }));
+
+    await act(async () => { await result.current.generatePng(); });
+    await act(async () => { await result.current.generatePng(); });
+    result.current.downloadPng();
+
+    expect(click).not.toHaveBeenCalled();
+    click.mockRestore();
+  });
+
+  it('resolves false when the clipboard refuses the image', async () => {
+    mockToPng.mockResolvedValue('data:image/png;base64,abc');
+    Object.assign(navigator, {
+      clipboard: { write: vi.fn().mockRejectedValue(new DOMException('denied', 'NotAllowedError')) },
+    });
+    globalThis.ClipboardItem = vi.fn() as unknown as typeof ClipboardItem;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('png'));
+    const { result } = renderHook(() => useShareInsight({ current: makeNode() }));
+
+    await act(async () => { await result.current.generatePng(); });
+
+    await expect(result.current.copyToClipboard()).resolves.toBe(false);
+    fetchSpy.mockRestore();
   });
 
   it('copyToClipboard writes PNG blob to clipboard', async () => {
@@ -204,7 +233,7 @@ describe('useShareInsight', () => {
     });
 
     await act(async () => {
-      await result.current.copyToClipboard();
+      expect(await result.current.copyToClipboard()).toBe(true);
     });
 
     expect(mockWrite).toHaveBeenCalled();

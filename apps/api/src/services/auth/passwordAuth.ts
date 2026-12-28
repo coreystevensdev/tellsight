@@ -65,7 +65,18 @@ export async function logInWithPassword(email: string, password: string) {
   const primaryMembership = await resolvePrimaryMembership(user.id, user.name);
   logger.info({ userId: user.id }, 'User authenticated via password');
 
-  return { user, org: primaryMembership.org, membership: primaryMembership, isNewUser: false };
+  return {
+    user,
+    org: primaryMembership.org,
+    membership: primaryMembership,
+    isNewUser: false,
+    checkedPasswordHash: user.passwordHash,
+  };
+}
+
+export async function isCurrentPassword(userId: number, checkedPasswordHash: string) {
+  const user = await usersQueries.findUserById(userId);
+  return user?.passwordHash === checkedPasswordHash;
 }
 
 /** Always succeeds from the caller's perspective, whether or not the email

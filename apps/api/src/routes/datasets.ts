@@ -119,20 +119,25 @@ function signPreviewToken(hash: string, orgId: number, secret: string): string {
   return Buffer.from(JSON.stringify({ hash, orgId, iat, sig })).toString('base64url');
 }
 
-function verifyPreviewToken(token: string, buffer: Buffer, orgId: number, secret: string): boolean {
+function verifyPreviewToken(
+  token: string,
+  buffer: Buffer,
+  orgId: number,
+  secret: string,
+): 'valid' | 'expired' | 'mismatch' {
   try {
     const decoded = JSON.parse(Buffer.from(token, 'base64url').toString());
 
     if (!decoded || typeof decoded.hash !== 'string' || typeof decoded.orgId !== 'number' ||
         typeof decoded.iat !== 'number' || typeof decoded.sig !== 'string') {
-      return false;
+      return 'mismatch';
     }
 
     const { hash, orgId: tokenOrg, iat, sig } = decoded;
 
     // cheap rejections first, avoid HMAC + SHA-256 for expired or wrong-org tokens
-    if (tokenOrg !== orgId) return false;
-    if (Date.now() - iat > PREVIEW_TOKEN_TTL_MS) return false;
+    if (tokenOrg !== orgId) return 'mismatch';
+    if (Date.now() - iat > PREVIEW_TOKEN_TTL_MS) return 'expired';
 
     const expected = createHmac('sha256', secret)
       .update(`${hash}:${tokenOrg}:${iat}`)
@@ -140,16 +145,16 @@ function verifyPreviewToken(token: string, buffer: Buffer, orgId: number, secret
 
     const sigBuf = Buffer.from(sig, 'hex');
     const expectedBuf = Buffer.from(expected, 'hex');
-    if (sigBuf.length !== expectedBuf.length || !timingSafeEqual(sigBuf, expectedBuf)) return false;
+    if (sigBuf.length !== expectedBuf.length || !timingSafeEqual(sigBuf, expectedBuf)) return 'mismatch';
 
     // file hash is the most expensive check, SHA-256 over up to 10MB
     const actualHash = Buffer.from(computeFileHash(buffer), 'hex');
     const expectedHash = Buffer.from(hash, 'hex');
-    if (actualHash.length !== expectedHash.length || !timingSafeEqual(actualHash, expectedHash)) return false;
+    if (actualHash.length !== expectedHash.length || !timingSafeEqual(actualHash, expectedHash)) return 'mismatch';
 
-    return true;
+    return 'valid';
   } catch {
-    return false;
+    return 'mismatch';
   }
 }
 
@@ -250,7 +255,11 @@ datasetsRouter.post(
       throw new ValidationError('Missing preview token. Preview your file before confirming.');
     }
 
-    if (!verifyPreviewToken(token, req.file.buffer, orgId, env.JWT_SECRET)) {
+    const verdict = verifyPreviewToken(token, req.file.buffer, orgId, env.JWT_SECRET);
+    if (verdict === 'expired') {
+      throw new ValidationError('Your preview expired after 30 minutes. Upload the file again to get a new one.');
+    }
+    if (verdict === 'mismatch') {
       throw new ValidationError('File has changed since preview. Please re-upload and preview again.');
     }
 

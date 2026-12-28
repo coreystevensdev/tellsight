@@ -30,7 +30,7 @@ vi.mock('./AlertRules', () => ({
 const { default: AlertRulesPage } = await import('./page');
 
 interface RscNode {
-  props: { initial: unknown[] };
+  props: { initial: unknown[] | null; isOwner: boolean };
 }
 
 beforeEach(() => {
@@ -67,14 +67,27 @@ describe('AlertRulesPage (RSC)', () => {
     expect(mockRedirect).not.toHaveBeenCalled();
   });
 
-  it('falls through to an empty list when the upstream fetch throws', async () => {
+  it('tells the client the rules did not load when the upstream fetch throws', async () => {
     mockCookiesGet.mockReturnValueOnce({ value: 'jwt-abc' });
     mockCookiesToString.mockReturnValueOnce('access_token=jwt-abc');
     mockApiServer.mockRejectedValueOnce(new Error('upstream 502'));
 
     const tree = (await AlertRulesPage()) as unknown as RscNode;
 
-    expect(tree.props.initial).toEqual([]);
+    expect(tree.props.initial).toBeNull();
     expect(mockRedirect).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['owner', true],
+    ['member', false],
+  ])('reads the %s role from the access token', async (role, isOwner) => {
+    const claims = Buffer.from(JSON.stringify({ role })).toString('base64url');
+    mockCookiesGet.mockReturnValueOnce({ value: `eyJhbGciOiJIUzI1NiJ9.${claims}.sig` });
+    mockApiServer.mockResolvedValueOnce({ data: [] });
+
+    const tree = (await AlertRulesPage()) as unknown as RscNode;
+
+    expect(tree.props.isOwner).toBe(isOwner);
   });
 });

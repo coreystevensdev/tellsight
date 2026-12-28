@@ -9,10 +9,10 @@ type PdfStatus = 'idle' | 'generating' | 'done' | 'error';
 export function useExportPdf(nodeRef: React.RefObject<HTMLElement | null>) {
   const [status, setStatus] = useState<PdfStatus>('idle');
 
-  const exportPdf = useCallback(async () => {
+  const exportPdf = useCallback(async (): Promise<boolean> => {
     if (!nodeRef.current) {
       setStatus('error');
-      return;
+      return false;
     }
 
     setStatus('generating');
@@ -63,8 +63,10 @@ export function useExportPdf(nodeRef: React.RefObject<HTMLElement | null>) {
       pdf.save('tellsight-report.pdf');
       setStatus('done');
       trackClientEvent(ANALYTICS_EVENTS.INSIGHT_EXPORTED, { format: 'pdf' });
+      return true;
     } catch {
       setStatus('error');
+      return false;
     }
   }, [nodeRef]);
 

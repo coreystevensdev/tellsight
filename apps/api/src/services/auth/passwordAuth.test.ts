@@ -70,6 +70,7 @@ const {
   logInWithPassword,
   requestPasswordReset,
   resetPassword,
+  isCurrentPassword,
 } = await import('./passwordAuth.js');
 const { ConflictError, AuthenticationError, NotFoundError, ValidationError } = await import('../../lib/appError.js');
 
@@ -158,6 +159,19 @@ describe('passwordAuth', () => {
       const result = await logInWithPassword('user@example.com', 'correct');
       expect(result.isNewUser).toBe(false);
       expect(result.org.slug).toBe('org');
+      expect(result.checkedPasswordHash).toBe('hashed:pw');
+    });
+  });
+
+  describe('isCurrentPassword', () => {
+    it.each([
+      ['the password has not changed', { id: 1, passwordHash: 'hashed:pw' }, true],
+      ['a reset has replaced it', { id: 1, passwordHash: 'hashed:new' }, false],
+      ['the account is gone', undefined, false],
+    ])('when %s', async (_when, user, expected) => {
+      mockFindUserById.mockResolvedValueOnce(user);
+
+      expect(await isCurrentPassword(1, 'hashed:pw')).toBe(expected);
     });
   });
 

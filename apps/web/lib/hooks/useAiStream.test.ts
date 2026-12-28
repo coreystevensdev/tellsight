@@ -522,6 +522,50 @@ describe('useAiStream fetch behavior', () => {
     expect(result.current.summarySaved).toBe(true);
   });
 
+  it('shows only the new dataset when it switches mid-stream', async () => {
+    const encoder = new TextEncoder();
+    let old!: ReadableStreamDefaultController<Uint8Array>;
+    const oldBody = new ReadableStream<Uint8Array>({ start(controller) { old = controller; } });
+    const stream = (body: ReadableStream | null) =>
+      new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(stream(oldBody))
+      .mockResolvedValueOnce(Response.json({ data: { content: 'Rent fell.', metadata: null } }));
+
+    const { result, rerender } = renderHook(({ id }) => useAiStream(id), { initialProps: { id: 7 } });
+    old.enqueue(encoder.encode('event: text\ndata: {"text":"Rent rose."}\n\n'));
+    await waitFor(() => expect(result.current.status).toBe('streaming'));
+
+    rerender({ id: 8 });
+    await act(async () => {
+      old.enqueue(encoder.encode('event: text\ndata: {"text":" Sales held."}\n\n'));
+    });
+
+    await waitFor(() => expect(result.current.status).toBe('done'));
+    expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual(['/api/ai-summaries/7', '/api/ai-summaries/8']);
+    expect(result.current.text).toBe('Rent fell.');
+  });
+
+  it('shows no error when the dataset is closed while an error reply is still arriving', async () => {
+    let cutBody!: (reason: Error) => void;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: () => new Promise((_resolve, reject) => { cutBody = reject; }),
+    } as Response);
+
+    const { result, rerender } = renderHook(
+      ({ id }: { id: number | null }) => useAiStream(id),
+      { initialProps: { id: 7 as number | null } },
+    );
+    await waitFor(() => expect(cutBody).toBeDefined());
+
+    rerender({ id: null });
+    await act(async () => { cutBody(new DOMException('aborted', 'AbortError')); });
+
+    expect(result.current.error).toBeNull();
+  });
+
   it('surfaces the original 401 error when the refresh attempt itself fails', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce({

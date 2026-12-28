@@ -31,16 +31,43 @@ const runwayRule: AlertRule = {
 
 describe('AlertRules, empty state', () => {
   it('renders the create-first-rule CTA when there are no rules', () => {
-    render(<AlertRules initial={[]} />);
+    render(<AlertRules initial={[]} isOwner />);
 
     expect(screen.getByText('No alert rules yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /create your first alert rule/i })).toBeInTheDocument();
+  });
+
+  it('says the rules did not load instead of that there are none', () => {
+    render(<AlertRules initial={null} isOwner />);
+
+    expect(screen.getByText(/couldn't load your alert rules/i)).toBeInTheDocument();
+    expect(screen.queryByText('No alert rules yet')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('AlertRules, for a member who is not an owner', () => {
+  it.each([
+    ['no rules', []],
+    ['a rule', [runwayRule]],
+    ['a muted rule', [{ ...runwayRule, muteUntil: new Date(Date.now() + 86_400_000).toISOString() }]],
+  ])('offers no button the API would refuse with %s', (_case, initial) => {
+    render(<AlertRules initial={initial} isOwner={false} />);
+
+    expect(screen.getByText(/only owners can add or change alert rules/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('still shows whether a rule is on', () => {
+    render(<AlertRules initial={[runwayRule]} isOwner={false} />);
+
+    expect(screen.getByText('On')).toBeInTheDocument();
   });
 });
 
 describe('AlertRules, list rendering', () => {
   it('renders an existing rule with its threshold description', () => {
-    render(<AlertRules initial={[runwayRule]} />);
+    render(<AlertRules initial={[runwayRule]} isOwner />);
 
     expect(screen.getByText('Runway runs short')).toBeInTheDocument();
     expect(screen.getByText(/below 3 months/i)).toBeInTheDocument();
@@ -50,7 +77,7 @@ describe('AlertRules, list rendering', () => {
 describe('AlertRules, create flow', () => {
   it('switches the threshold input to a confidence dropdown when anomaly_fires is selected', async () => {
     const user = userEvent.setup({ delay: null });
-    render(<AlertRules initial={[]} />);
+    render(<AlertRules initial={[]} isOwner />);
 
     await user.click(screen.getByRole('button', { name: /create your first alert rule/i }));
     await user.selectOptions(screen.getByLabelText(/alert type/i), 'anomaly_fires');
@@ -63,7 +90,7 @@ describe('AlertRules, create flow', () => {
     const user = userEvent.setup({ delay: null });
     mockApiClient.mockResolvedValueOnce({ data: runwayRule });
 
-    render(<AlertRules initial={[]} />);
+    render(<AlertRules initial={[]} isOwner />);
 
     await user.click(screen.getByRole('button', { name: /create your first alert rule/i }));
     await user.clear(screen.getByLabelText(/^months$/i));
@@ -87,7 +114,7 @@ describe('AlertRules, create flow', () => {
     const { ApiClientError } = await import('@/lib/api-client');
     mockApiClient.mockRejectedValueOnce(new ApiClientError('Owner access required', 403, null));
 
-    render(<AlertRules initial={[]} />);
+    render(<AlertRules initial={[]} isOwner />);
 
     await user.click(screen.getByRole('button', { name: /create your first alert rule/i }));
     await user.click(screen.getByRole('button', { name: /create rule/i }));
@@ -95,9 +122,25 @@ describe('AlertRules, create flow', () => {
     expect(await screen.findByText(/only organization owners can manage alert rules/i)).toBeInTheDocument();
   });
 
+  it('explains a second rule of the same type without the code name', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { ApiClientError } = await import('@/lib/api-client');
+    mockApiClient.mockRejectedValueOnce(
+      new ApiClientError('A runway_runs_short alert rule already exists', 409, 'CONFLICT'),
+    );
+
+    render(<AlertRules initial={[runwayRule]} isOwner />);
+
+    await user.click(screen.getByRole('button', { name: /new rule/i }));
+    await user.click(screen.getByRole('button', { name: /create rule/i }));
+
+    expect(await screen.findByText(/you already have an alert rule of this type/i)).toBeInTheDocument();
+    expect(screen.queryByText(/runway_runs_short/)).not.toBeInTheDocument();
+  });
+
   it('blocks submission and shows an inline error when the months field is cleared', async () => {
     const user = userEvent.setup({ delay: null });
-    render(<AlertRules initial={[]} />);
+    render(<AlertRules initial={[]} isOwner />);
 
     await user.click(screen.getByRole('button', { name: /create your first alert rule/i }));
     await user.clear(screen.getByLabelText(/^months$/i));
@@ -112,7 +155,7 @@ describe('AlertRules, create flow', () => {
 
   it('blocks submission when a percent field is set to 0', async () => {
     const user = userEvent.setup({ delay: null });
-    render(<AlertRules initial={[]} />);
+    render(<AlertRules initial={[]} isOwner />);
 
     await user.click(screen.getByRole('button', { name: /create your first alert rule/i }));
     await user.selectOptions(screen.getByLabelText(/alert type/i), 'margin_drops');
@@ -128,7 +171,7 @@ describe('AlertRules, create flow', () => {
 
   it('blocks submission when the months field is negative', async () => {
     const user = userEvent.setup({ delay: null });
-    render(<AlertRules initial={[]} />);
+    render(<AlertRules initial={[]} isOwner />);
 
     await user.click(screen.getByRole('button', { name: /create your first alert rule/i }));
     await user.clear(screen.getByLabelText(/^months$/i));
@@ -143,7 +186,7 @@ describe('AlertRules, create flow', () => {
 
   it('clears the inline error when switching to anomaly_fires', async () => {
     const user = userEvent.setup({ delay: null });
-    render(<AlertRules initial={[]} />);
+    render(<AlertRules initial={[]} isOwner />);
 
     await user.click(screen.getByRole('button', { name: /create your first alert rule/i }));
     await user.clear(screen.getByLabelText(/^months$/i));
@@ -161,7 +204,7 @@ describe('AlertRules, edit flow', () => {
     const updated: AlertRule = { ...runwayRule, threshold: { months: 6 } };
     mockApiClient.mockResolvedValueOnce({ data: updated });
 
-    render(<AlertRules initial={[runwayRule]} />);
+    render(<AlertRules initial={[runwayRule]} isOwner />);
 
     await user.click(screen.getByLabelText(/edit alert rule/i));
     expect(screen.getByLabelText(/^months$/i)).toHaveValue(3);
@@ -183,7 +226,7 @@ describe('AlertRules, edit flow', () => {
 
   it('blocks a Save changes submit when the field is cleared to invalid', async () => {
     const user = userEvent.setup({ delay: null });
-    render(<AlertRules initial={[runwayRule]} />);
+    render(<AlertRules initial={[runwayRule]} isOwner />);
 
     await user.click(screen.getByLabelText(/edit alert rule/i));
     await user.clear(screen.getByLabelText(/^months$/i));
@@ -199,7 +242,7 @@ describe('AlertRules, toggle flow', () => {
     const user = userEvent.setup({ delay: null });
     mockApiClient.mockResolvedValueOnce({ data: { ...runwayRule, enabled: false } });
 
-    render(<AlertRules initial={[runwayRule]} />);
+    render(<AlertRules initial={[runwayRule]} isOwner />);
 
     await user.click(screen.getByRole('button', { name: 'On' }));
 
@@ -222,7 +265,7 @@ describe('AlertRules, mute state', () => {
   };
 
   it('shows a muted badge and unmute button when muteUntil is in the future', () => {
-    render(<AlertRules initial={[mutedRule]} />);
+    render(<AlertRules initial={[mutedRule]} isOwner />);
 
     expect(screen.getByText(/muted until/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /unmute now/i })).toBeInTheDocument();
@@ -233,7 +276,7 @@ describe('AlertRules, mute state', () => {
       ...runwayRule,
       muteUntil: new Date(Date.now() - 86_400_000).toISOString(),
     };
-    render(<AlertRules initial={[lapsedRule]} />);
+    render(<AlertRules initial={[lapsedRule]} isOwner />);
 
     expect(screen.queryByText(/muted until/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /unmute now/i })).not.toBeInTheDocument();
@@ -243,7 +286,7 @@ describe('AlertRules, mute state', () => {
     const user = userEvent.setup({ delay: null });
     mockApiClient.mockResolvedValueOnce({ data: { ...mutedRule, muteUntil: null } });
 
-    render(<AlertRules initial={[mutedRule]} />);
+    render(<AlertRules initial={[mutedRule]} isOwner />);
     await user.click(screen.getByRole('button', { name: /unmute now/i }));
 
     await waitFor(() => {
@@ -266,7 +309,7 @@ describe('AlertRules, delete flow', () => {
     const user = userEvent.setup({ delay: null });
     mockApiClient.mockResolvedValueOnce({ data: { deleted: true } });
 
-    render(<AlertRules initial={[runwayRule]} />);
+    render(<AlertRules initial={[runwayRule]} isOwner />);
 
     await user.click(screen.getByLabelText(/delete alert rule/i));
 

@@ -62,16 +62,16 @@ async function cancelSubscriptions(orgIds: number[]) {
  *
  * That second half only holds for orgs that outlive the user. Every one of the 19
  * tables pointing at orgs cascades, audit_logs included, so an org deleted here
- * takes its own trail with it. The record that the account was deleted is written
- * against the org the caller was acting in, which is usually one of the ones going
- * away, so do not read these entries as a durable deletion log.
+ * takes its own trail with it. The route records the deletion only when the org
+ * the caller was acting in survives it, which is the rarer case, so do not read
+ * these entries as a durable deletion log.
  */
 export async function deleteAccount(userId: number): Promise<AccountDeletion> {
   const { toDelete, toLeave, blockers } = await planOrgFate(userId);
 
   if (blockers.length > 0) {
     throw new ConflictError(
-      'Transfer ownership of your organizations before deleting your account',
+      'You are the only owner of an organization that has other members. Remove everyone else from it, then delete your account.',
       { organizations: blockers },
     );
   }

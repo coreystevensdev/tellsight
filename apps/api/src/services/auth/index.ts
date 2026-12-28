@@ -25,6 +25,7 @@ export {
 export {
   signUpWithPassword,
   logInWithPassword,
+  isCurrentPassword,
   requestPasswordReset,
   resetPassword,
 } from './passwordAuth.js';

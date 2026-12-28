@@ -114,13 +114,13 @@ export function ShareMenu({
 interface ShareFabProps {
   visible: boolean;
   status: ShareStatus;
-  onGenerate: () => Promise<void>;
+  onGenerate: () => Promise<boolean>;
   onDownload: () => void;
-  onCopy: () => Promise<void>;
+  onCopy: () => Promise<boolean>;
   onCopyLink?: () => Promise<boolean>;
   linkStatus?: LinkStatus;
   uncopiedLink?: string | null;
-  onExportPdf?: () => Promise<void>;
+  onExportPdf?: () => Promise<boolean>;
   pdfStatus?: PdfStatus;
 }
 

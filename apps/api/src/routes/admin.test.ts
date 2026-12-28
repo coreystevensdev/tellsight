@@ -604,6 +604,24 @@ describe('PATCH /admin/stat-corrections/:orgId/:id', () => {
     });
   });
 
+  it('records how long an approval lasts in the audit log', async () => {
+    mockVerifyAccessToken.mockResolvedValueOnce(adminPayload());
+    mockResolveCorrection.mockResolvedValueOnce(fakeCorrection);
+
+    await fetch(`${baseUrl}/admin/stat-corrections/10/3`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({ status: 'approved', expiresInDays: 90 }),
+    });
+
+    const { expiresAt } = mockResolveCorrection.mock.calls[0]![3] as { expiresAt: Date };
+    expect(mockAudit.mock.calls[0]![1].metadata).toEqual({
+      status: 'approved',
+      expiresInDays: 90,
+      expiresAt: expiresAt.toISOString(),
+    });
+  });
+
   it('rejects a pending correction without requiring expiresInDays', async () => {
     mockVerifyAccessToken.mockResolvedValueOnce(adminPayload());
     mockResolveCorrection.mockResolvedValueOnce({ ...fakeCorrection, status: 'rejected', expiresAt: null });

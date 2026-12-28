@@ -46,6 +46,91 @@ function sampleSizeLabel(statType: string, n: number): string {
   return `${n} month${n === 1 ? '' : 's'} of data`;
 }
 
+interface CitationDetailProps {
+  datasetId: number | null;
+  statId: string;
+  hasAuth: boolean;
+}
+
+function CitationDetail({ datasetId, statId, hasAuth }: CitationDetailProps) {
+  const { status, data, error } = useStatDetail(datasetId, statId);
+  const [showSourceRows, setShowSourceRows] = useState(false);
+
+  return (
+    <>
+      <SheetHeader>
+        <SheetTitle className="first-letter:uppercase">
+          {data ? statTypeLabel(data.statType) : 'Citation detail'}
+        </SheetTitle>
+        <SheetDescription className="sr-only">
+          Shows the exact value and arithmetic or method behind this cited figure.
+        </SheetDescription>
+      </SheetHeader>
+
+      <div
+        className="flex flex-col gap-4 overflow-y-auto px-4 pb-6"
+        aria-live="polite"
+        aria-busy={status === 'loading'}
+      >
+        {status === 'loading' && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner />
+            Loading...
+          </div>
+        )}
+
+        {status === 'error' && error && (
+          <p className="text-sm text-destructive">{error}</p>
+        )}
+
+        {status === 'done' && data && (
+          <>
+            <p className="text-base font-medium text-card-foreground">
+              {data.detail.kind === 'formula' ? data.detail.expression : data.detail.methodName}
+            </p>
+            <dl className="grid grid-cols-2 gap-y-2 text-sm">
+              {(data.detail.kind === 'formula' ? data.detail.terms : data.detail.inputs).map((term) => (
+                <div key={term.label} className="contents">
+                  <dt className="text-muted-foreground">{term.label}</dt>
+                  <dd className="text-right font-medium tabular-nums text-card-foreground">{term.value}</dd>
+                </div>
+              ))}
+            </dl>
+            {data.belowSampleFloor && (
+              <p className="text-sm text-muted-foreground">
+                This is based on {sampleSizeLabel(data.statType, data.belowSampleFloor.sampleSize)}, so
+                the summary leaves it out.
+              </p>
+            )}
+          </>
+        )}
+
+        {showSourceRows && datasetId !== null && (
+          <SourceRowsPanel datasetId={datasetId} statId={statId} />
+        )}
+
+        {hasAuth && status === 'done' && datasetId !== null && (
+          <StatCorrectionForm datasetId={datasetId} statId={statId} />
+        )}
+      </div>
+
+      {datasetId !== null && (
+        <SheetFooter>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowSourceRows((v) => !v)}
+            aria-expanded={showSourceRows}
+          >
+            {showSourceRows ? 'Hide source rows' : 'View source rows'}
+          </Button>
+        </SheetFooter>
+      )}
+    </>
+  );
+}
+
 // Per-claim reconciliation view: fetches the value + arithmetic (or method)
 // behind one <cite> tag. Separate from InsightChartSheet (chart drill-down,
 // gated on getStatChartConfig covering 6 of 12 stat types) and
@@ -53,19 +138,11 @@ function sampleSizeLabel(statType: string, n: number): string {
 // addressable by stat instance and always has something to show for all 12.
 export function StatDetailSheet({ open, onOpenChange, datasetId, statId, hasAuth = false }: StatDetailSheetProps) {
   const isMobile = useIsMobile();
-  const { status, data, error } = useStatDetail(open ? datasetId : null, open ? statId : null);
-  const [showSourceRows, setShowSourceRows] = useState(false);
-  const key = `${datasetId}:${statId}:${open}`;
-  const [priorKey, setPriorKey] = useState(key);
+  // Closing clears statId, so the last one is what the sheet shows while it slides out.
+  const [shownId, setShownId] = useState(statId);
+  if (statId && statId !== shownId) setShownId(statId);
 
-  // A different citation (or a fresh open) shouldn't keep the previous
-  // citation's source-rows panel expanded.
-  if (key !== priorKey) {
-    setPriorKey(key);
-    setShowSourceRows(false);
-  }
-
-  if (!statId) return null;
+  if (!shownId) return null;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -73,75 +150,12 @@ export function StatDetailSheet({ open, onOpenChange, datasetId, statId, hasAuth
         side={isMobile ? 'bottom' : 'right'}
         className={isMobile ? 'h-[85vh] rounded-t-xl' : 'sm:max-w-lg'}
       >
-        <SheetHeader>
-          <SheetTitle className="first-letter:uppercase">
-            {data ? statTypeLabel(data.statType) : 'Citation detail'}
-          </SheetTitle>
-          <SheetDescription className="sr-only">
-            Shows the exact value and arithmetic or method behind this cited figure.
-          </SheetDescription>
-        </SheetHeader>
-
-        <div
-          className="flex flex-col gap-4 overflow-y-auto px-4 pb-6"
-          aria-live="polite"
-          aria-busy={status === 'loading'}
-        >
-          {status === 'loading' && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Spinner />
-              Loading...
-            </div>
-          )}
-
-          {status === 'error' && error && (
-            <p className="text-sm text-destructive">{error}</p>
-          )}
-
-          {status === 'done' && data && (
-            <>
-              <p className="text-base font-medium text-card-foreground">
-                {data.detail.kind === 'formula' ? data.detail.expression : data.detail.methodName}
-              </p>
-              <dl className="grid grid-cols-2 gap-y-2 text-sm">
-                {(data.detail.kind === 'formula' ? data.detail.terms : data.detail.inputs).map((term) => (
-                  <div key={term.label} className="contents">
-                    <dt className="text-muted-foreground">{term.label}</dt>
-                    <dd className="text-right font-medium tabular-nums text-card-foreground">{term.value}</dd>
-                  </div>
-                ))}
-              </dl>
-              {data.belowSampleFloor && (
-                <p className="text-sm text-muted-foreground">
-                  This is based on {sampleSizeLabel(data.statType, data.belowSampleFloor.sampleSize)}, so
-                  the summary leaves it out.
-                </p>
-              )}
-            </>
-          )}
-
-          {showSourceRows && datasetId !== null && (
-            <SourceRowsPanel datasetId={datasetId} statId={statId} />
-          )}
-
-          {hasAuth && status === 'done' && datasetId !== null && (
-            <StatCorrectionForm datasetId={datasetId} statId={statId} />
-          )}
-        </div>
-
-        {datasetId !== null && (
-          <SheetFooter>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setShowSourceRows((v) => !v)}
-              aria-expanded={showSourceRows}
-            >
-              {showSourceRows ? 'Hide source rows' : 'View source rows'}
-            </Button>
-          </SheetFooter>
-        )}
+        <CitationDetail
+          key={`${datasetId}:${shownId}`}
+          datasetId={datasetId}
+          statId={shownId}
+          hasAuth={hasAuth}
+        />
       </SheetContent>
     </Sheet>
   );

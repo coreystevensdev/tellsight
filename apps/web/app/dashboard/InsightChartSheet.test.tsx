@@ -1,6 +1,20 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { InsightChartSheet } from './InsightChartSheet';
+
+// jsdom runs no animations, and Radix unmounts at once when it finds none.
+function animateSheets() {
+  const real = window.getComputedStyle.bind(window);
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+    Object.defineProperty(real(element, pseudo), 'animationName', {
+      configurable: true,
+      get: () => `slide-${element.getAttribute('data-state')}`,
+    }));
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('InsightChartSheet', () => {
   it('renders nothing when statId is null', () => {
@@ -57,6 +71,27 @@ describe('InsightChartSheet', () => {
       />,
     );
     expect(screen.getByRole('img', { name: /cash balance over time/i })).toBeInTheDocument();
+  });
+
+  it('points at the dashboard behind the panel for a chart it does not draw itself', () => {
+    render(<InsightChartSheet open={true} onOpenChange={() => {}} statId="cash_flow" />);
+    expect(screen.getByText(/close this panel to see it/i)).toBeInTheDocument();
+    expect(screen.queryByText(/open the dashboard/i)).not.toBeInTheDocument();
+  });
+
+  it('says a cash chart needs more history instead of pointing at one the dashboard lacks', () => {
+    render(<InsightChartSheet open={true} onOpenChange={() => {}} statId="cash_forecast" />);
+    expect(screen.getByText(/more history needed/i)).toBeInTheDocument();
+  });
+
+  it('keeps its content while it slides out', () => {
+    animateSheets();
+    const { rerender } = render(
+      <InsightChartSheet open={true} onOpenChange={() => {}} statId="cash_flow" />,
+    );
+    rerender(<InsightChartSheet open={false} onOpenChange={() => {}} statId={null} />);
+    expect(screen.getByText('Revenue vs. expenses').closest('[role="dialog"]'))
+      .toHaveAttribute('data-state', 'closed');
   });
 
   it('renders details key-value pairs when provided', () => {

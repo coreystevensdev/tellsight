@@ -25,7 +25,20 @@ vi.mock('./StatCorrectionForm', () => ({
   StatCorrectionForm: (props: { datasetId: number; statId: string }) => mockStatCorrectionForm(props),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+// jsdom runs no animations, and Radix unmounts at once when it finds none.
+function animateSheets() {
+  const real = window.getComputedStyle.bind(window);
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+    Object.defineProperty(real(element, pseudo), 'animationName', {
+      configurable: true,
+      get: () => `slide-${element.getAttribute('data-state')}`,
+    }));
+}
 
 describe('StatDetailSheet', () => {
   it('renders nothing when statId is null', () => {
@@ -218,6 +231,36 @@ describe('StatDetailSheet', () => {
     );
 
     expect(screen.getByText(/based on 4 months on each side of a before-and-after comparison/i)).toBeInTheDocument();
+  });
+
+  it('keeps its content while it slides out', () => {
+    animateSheets();
+    mockUseStatDetail.mockImplementation((_datasetId, statId) => (statId
+      ? {
+        status: 'done',
+        data: { statType: 'total', value: 100, detail: { kind: 'formula', expression: '$100', terms: [] } },
+        error: null,
+      }
+      : { status: 'idle', data: null, error: null }));
+
+    const { rerender } = render(
+      <StatDetailSheet open={true} onOpenChange={() => {}} datasetId={1} statId="1:total:Sales:category" />,
+    );
+    rerender(<StatDetailSheet open={false} onOpenChange={() => {}} datasetId={1} statId={null} />);
+
+    expect(screen.getByText('$100').closest('[role="dialog"]')).toHaveAttribute('data-state', 'closed');
+  });
+
+  it('folds the source rows away when another citation is opened', () => {
+    mockUseStatDetail.mockReturnValue({ status: 'loading', data: null, error: null });
+    const { rerender } = render(
+      <StatDetailSheet open={true} onOpenChange={() => {}} datasetId={1} statId="1:total:Sales:category" />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'View source rows' }));
+
+    rerender(<StatDetailSheet open={true} onOpenChange={() => {}} datasetId={1} statId="1:total:Rent:category" />);
+
+    expect(screen.getByRole('button', { name: 'View source rows' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('closes on escape', () => {

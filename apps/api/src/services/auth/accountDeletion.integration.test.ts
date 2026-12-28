@@ -115,7 +115,7 @@ describe('deleteAccount against real Postgres', () => {
     const { org } = await createOwnerOrgForUser(owner, `Stranding ${Date.now()}`);
     await dbAdmin.insert(userOrgs).values({ orgId: org.id, userId: member, role: 'member' });
 
-    await expect(deleteAccount(owner)).rejects.toThrow(/transfer ownership/i);
+    await expect(deleteAccount(owner)).rejects.toThrow(/remove everyone else/i);
 
     expect(await dbAdmin.select().from(users).where(eq(users.id, owner))).toHaveLength(1);
     expect(await dbAdmin.select().from(orgs).where(eq(orgs.id, org.id))).toHaveLength(1);

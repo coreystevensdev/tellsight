@@ -16,6 +16,7 @@ const mockSignUpWithPassword = vi.fn();
 const mockLogInWithPassword = vi.fn();
 const mockRequestPasswordReset = vi.fn();
 const mockResetPassword = vi.fn();
+const mockIsCurrentPassword = vi.fn();
 const mockSendEmail = vi.fn();
 
 const mockAudit = vi.fn();
@@ -37,6 +38,7 @@ vi.mock('../services/auth/index.js', () => ({
   logInWithPassword: mockLogInWithPassword,
   requestPasswordReset: mockRequestPasswordReset,
   resetPassword: mockResetPassword,
+  isCurrentPassword: mockIsCurrentPassword,
 }));
 
 vi.mock('../services/email/index.js', () => ({
@@ -477,6 +479,37 @@ describe('auth routes', () => {
 
       const cookies = parseCookies(res);
       expect(cookies.access_token).toBe('jwt-access');
+    });
+
+    it.each([
+      ['refuses and ends the new session when a reset landed meanwhile', false, 401],
+      ['signs in when the password still stands', true, 200],
+    ])('%s', async (_what, stillCurrent, status) => {
+      mockLogInWithPassword.mockResolvedValueOnce({
+        user: { id: 3, name: 'Sam', email: 'sam@example.com', avatarUrl: null, isPlatformAdmin: false },
+        org: { id: 30, name: 'Org', slug: 'sam-org' },
+        membership: { role: 'owner' },
+        isNewUser: false,
+        checkedPasswordHash: 'hash-before-reset',
+      });
+      mockCreateTokenPair.mockResolvedValueOnce({ accessToken: 'jwt-access', refreshToken: 'refresh-raw' });
+      mockIsCurrentPassword.mockResolvedValueOnce(stillCurrent);
+
+      const res = await fetch(`${baseUrl}/auth/signin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'sam@example.com', password: 'old-password-1' }),
+      });
+
+      expect(res.status).toBe(status);
+      expect(mockIsCurrentPassword).toHaveBeenCalledWith(3, 'hash-before-reset');
+      // Checked once the session exists. Any earlier and a reset could still slip in between.
+      expect(mockCreateTokenPair.mock.invocationCallOrder[0]!).toBeLessThan(
+        mockIsCurrentPassword.mock.invocationCallOrder[0]!,
+      );
+      expect(mockEndSession.mock.calls).toEqual(stillCurrent ? [] : [['refresh-raw']]);
+      expect(parseCookies(res).access_token).toBe(stillCurrent ? 'jwt-access' : undefined);
+      expect(mockAudit).toHaveBeenCalledTimes(stillCurrent ? 1 : 0);
     });
 
     it('returns 401 for invalid credentials', async () => {

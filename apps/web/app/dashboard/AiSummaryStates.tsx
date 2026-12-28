@@ -1,6 +1,5 @@
 import { RefreshCw } from 'lucide-react';
 
-import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import { AiSummarySkeleton } from './AiSummarySkeleton';
 
@@ -73,7 +72,6 @@ interface AiSummaryErrorProps {
   error: string | null;
   retryable: boolean;
   maxRetriesReached: boolean;
-  retryPending: boolean;
   onRetry: () => void;
   className?: string;
 }
@@ -105,7 +103,6 @@ export function AiSummaryError({
   error,
   retryable,
   maxRetriesReached,
-  retryPending,
   onRetry,
   className,
 }: AiSummaryErrorProps) {
@@ -125,12 +122,10 @@ export function AiSummaryError({
       {retryable && !maxRetriesReached && (
         <button
           type="button"
-          disabled={retryPending}
           onClick={onRetry}
-          className="mt-3 inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+          className="mt-3 inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
-          {retryPending && <Spinner className="mr-2" />}
-          {retryPending ? 'Retrying...' : 'Try again'}
+          Try again
         </button>
       )}
       {retryable && maxRetriesReached && (

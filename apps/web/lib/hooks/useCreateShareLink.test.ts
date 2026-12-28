@@ -206,6 +206,18 @@ describe('useCreateShareLink', () => {
     expect(copied).toBe(false);
   });
 
+  it('reports a lost session as signed_out rather than an error', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ error: { message: 'Missing access token' } }, { status: 401 }));
+
+    const { result } = renderHook(() => useCreateShareLink());
+    await act(async () => {
+      await result.current.createLink(42);
+    });
+
+    expect(result.current.status).toBe('signed_out');
+  });
+
   it('reports a dataset with no cached summary as no_summary rather than an error', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
       ok: false,

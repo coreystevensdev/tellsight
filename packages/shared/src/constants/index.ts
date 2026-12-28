@@ -72,11 +72,6 @@ export const RATE_LIMITS = {
   statCorrectionTier1: { max: 3, windowMs: 300_000 },
 } as const;
 
-export const ROLES = {
-  OWNER: 'owner',
-  MEMBER: 'member',
-} as const;
-
 export const INVITES = {
   DEFAULT_EXPIRY_DAYS: 7,
   TOKEN_BYTES: 32,
@@ -182,16 +177,14 @@ export type AnalyticsEventName =
 // compliance panel.
 //
 // Derived from the actual trackClientEvent call sites in apps/web, not chosen.
-// ai.summary_requested is here because the client genuinely emits it on a stale
-// refresh as well as the server; the two exploited names are not, because
-// nothing in the browser ever sends them.
+// ai.summary_requested is not here: the API records it for every summary it is
+// asked for, a stale refresh included, so a client copy counted those twice.
 //
 // trackClientEvent's parameter is typed to this set, so a client call site using
 // anything else fails type-check rather than silently 400ing into the
 // swallowed catch in lib/analytics.ts.
 export const CLIENT_POSTABLE_EVENTS = [
   ANALYTICS_EVENTS.AI_PREVIEW_VIEWED,
-  ANALYTICS_EVENTS.AI_SUMMARY_REQUESTED,
   ANALYTICS_EVENTS.CHART_FILTERED,
   ANALYTICS_EVENTS.DASHBOARD_VIEWED,
   ANALYTICS_EVENTS.INSIGHT_CHART_OPENED,
@@ -219,8 +212,9 @@ export function statTagGlobal(): RegExp {
 export function statTagCapture(): RegExp {
   return /<stat\s+id="(\w+)"\s*\/>/g;
 }
+// A chunk can end anywhere, so the first letters of the name count as well.
 export function statTagOpenFragment(): RegExp {
-  return /<stat(?:\s[^>]*)?$/;
+  return /<(?:s|st|sta|stat(?:\s[^>]*)?)?$/;
 }
 
 // Convenience: strip all fully-formed <stat id="..."/> tokens from text.
@@ -248,7 +242,7 @@ export function citeTagCapture(): RegExp {
 // Also hides a bare "<cite" or "<cite/" fragment with no attribute at all,
 // not just one mid-attribute, since the id is now optional in the tag itself.
 export function citeTagOpenFragment(): RegExp {
-  return /<cite\/?(?:\s[^>]*)?$/;
+  return /<(?:c|ci|cit|cite\/?(?:\s[^>]*)?)?$/;
 }
 // Covers the orphaned </cite> an off-script open/close pair leaves behind
 // once the (now-optional-slash) opening regex above eats the opening half.
@@ -389,13 +383,6 @@ export const EMAIL_CHART_COLORS = {
   grid: '#e4e4e4',
   background: '#ffffff',
   mutedForeground: '#717171',
-} as const;
-
-export const DEMO_MODE_STATES = {
-  SEED_ONLY: 'seed_only',
-  SEED_PLUS_USER: 'seed_plus_user',
-  USER_ONLY: 'user_only',
-  EMPTY: 'empty',
 } as const;
 
 // What Pro costs, in the app's own words. The amount actually charged is the

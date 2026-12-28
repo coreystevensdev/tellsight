@@ -4,20 +4,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, FileText, Link2, Loader2 } from 'lucide-react';
 
 export type ShareStatus = 'idle' | 'generating' | 'done' | 'error';
-export type LinkStatus = 'idle' | 'creating' | 'done' | 'no_summary' | 'error';
+export type LinkStatus = 'idle' | 'creating' | 'done' | 'no_summary' | 'signed_out' | 'error';
 export type PdfStatus = 'idle' | 'generating' | 'done' | 'error';
 
 export interface ShareOptionsProps {
   status: ShareStatus;
-  onGenerate: () => Promise<void>;
+  // Like onCopy and onExportPdf below, resolves true only when it worked.
+  onGenerate: () => Promise<boolean>;
   onDownload: () => void;
-  onCopy: () => Promise<void>;
+  onCopy: () => Promise<boolean>;
   // Resolves true only once the link is on the clipboard.
   onCopyLink?: () => Promise<boolean>;
   linkStatus?: LinkStatus;
   // Set only when the link was created and the clipboard refused it.
   uncopiedLink?: string | null;
-  onExportPdf?: () => Promise<void>;
+  onExportPdf?: () => Promise<boolean>;
   pdfStatus?: PdfStatus;
 }
 
@@ -39,6 +40,7 @@ export function ShareOptions({
   const isGenerating = status === 'generating';
   const isLinking = linkStatus === 'creating';
   const [feedback, setFeedback] = useState<ActionFeedback>('idle');
+  const [isImageUncopied, setIsImageUncopied] = useState(false);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const linkField = useRef<HTMLInputElement>(null);
 
@@ -56,15 +58,17 @@ export function ShareOptions({
   useEffect(() => () => clearTimeout(feedbackTimer.current), []);
 
   const downloadImage = useCallback(async () => {
-    await onGenerate();
+    setIsImageUncopied(false);
+    if (!(await onGenerate())) return;
     onDownload();
     showFeedback('downloaded');
   }, [onGenerate, onDownload, showFeedback]);
 
   const copyImage = useCallback(async () => {
-    await onGenerate();
-    await onCopy();
-    showFeedback('copied');
+    setIsImageUncopied(false);
+    if (!(await onGenerate())) return;
+    if (await onCopy()) showFeedback('copied');
+    else setIsImageUncopied(true);
   }, [onGenerate, onCopy, showFeedback]);
 
   const copyLink = useCallback(async () => {
@@ -74,8 +78,7 @@ export function ShareOptions({
 
   const exportPdf = useCallback(async () => {
     if (!onExportPdf) return;
-    await onExportPdf();
-    showFeedback('pdf');
+    if (await onExportPdf()) showFeedback('pdf');
   }, [onExportPdf, showFeedback]);
 
   const feedbackText: Record<Exclude<ActionFeedback, 'idle'>, string> = {
@@ -125,6 +128,16 @@ export function ShareOptions({
       {status === 'error' && (
         <p className="px-3 py-2 text-sm text-destructive" role="status" aria-live="polite">
           Failed to generate image. Try again.
+        </p>
+      )}
+      {isImageUncopied && (
+        <p className="px-3 py-2 text-xs text-warning" role="status" aria-live="polite">
+          Your browser couldn&apos;t copy the image. Download it instead.
+        </p>
+      )}
+      {linkStatus === 'signed_out' && (
+        <p className="px-3 py-2 text-xs text-warning" role="status" aria-live="polite">
+          You&apos;re signed out. Sign in, then create the link.
         </p>
       )}
       {linkStatus === 'error' && (

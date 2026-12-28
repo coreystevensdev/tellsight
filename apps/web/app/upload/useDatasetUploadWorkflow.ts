@@ -124,12 +124,10 @@ export function useDatasetUploadWorkflow() {
       setPreviewData(null);
       setCountdown(REDIRECT_DELAY_SECONDS);
       setState('success');
-    } catch (confirmationError) {
+    } catch {
       setError({
         message:
-          confirmationError instanceof Error
-            ? confirmationError.message
-            : 'Network error while saving your data.',
+          "We can't tell whether your data was saved. Check your dashboard before you upload it again.",
         fileName: lastFile.name,
       });
       setIsConfirming(false);

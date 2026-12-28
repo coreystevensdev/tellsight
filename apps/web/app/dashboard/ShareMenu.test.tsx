@@ -23,7 +23,7 @@ afterEach(() => {
   mockIsMobile = false;
 });
 
-async function noop() {}
+const noop = async () => true;
 
 describe('ShareMenu', () => {
   it('renders share button on desktop', () => {
@@ -57,8 +57,8 @@ describe('ShareMenu', () => {
     expect(screen.getByRole('button', { name: /copy to clipboard/i })).toBeTruthy();
   });
 
-  it('calls onGenerate then onDownload when Download PNG clicked', () => {
-    const onGenerate = vi.fn().mockResolvedValue(undefined);
+  it('calls onGenerate then onDownload when Download PNG clicked', async () => {
+    const onGenerate = vi.fn().mockResolvedValue(true);
     const onDownload = vi.fn();
 
     render(
@@ -73,7 +73,9 @@ describe('ShareMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: /share/i }));
     fireEvent.click(screen.getByRole('button', { name: /download png/i }));
 
-    expect(onGenerate).toHaveBeenCalled();
+    expect(await screen.findByText('Downloaded!')).toBeInTheDocument();
+    expect(onDownload).toHaveBeenCalledTimes(1);
+    expect(onDownload).toHaveBeenCalledAfter(onGenerate);
   });
 
   it('shows spinner while generating', () => {
@@ -190,9 +192,9 @@ describe('ShareMenu', () => {
     expect((copyBtn as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('calls onGenerate then onCopy when Copy to clipboard clicked', () => {
-    const onGenerate = vi.fn().mockResolvedValue(undefined);
-    const onCopy = vi.fn().mockResolvedValue(undefined);
+  it('calls onGenerate then onCopy when Copy to clipboard clicked', async () => {
+    const onGenerate = vi.fn().mockResolvedValue(true);
+    const onCopy = vi.fn().mockResolvedValue(true);
 
     render(
       <ShareMenu
@@ -206,7 +208,9 @@ describe('ShareMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: /share/i }));
     fireEvent.click(screen.getByRole('button', { name: /copy to clipboard/i }));
 
-    expect(onGenerate).toHaveBeenCalled();
+    expect(await screen.findByText('Copied to clipboard!')).toBeInTheDocument();
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(onCopy).toHaveBeenCalledAfter(onGenerate);
   });
 
   it('share button has aria-expanded and aria-haspopup', () => {

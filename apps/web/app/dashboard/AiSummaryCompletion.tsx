@@ -13,14 +13,14 @@ interface PostCompletionFooterProps {
   isSample?: boolean;
   onToggleTransparency?: () => void;
   transparencyOpen?: boolean;
-  onShare?: () => Promise<void>;
+  onShare?: () => Promise<boolean>;
   onShareDownload?: () => void;
-  onShareCopy?: () => Promise<void>;
+  onShareCopy?: () => Promise<boolean>;
   shareState?: ShareStatus;
   onShareCopyLink?: () => Promise<boolean>;
   shareLinkStatus?: LinkStatus;
   uncopiedShareLink?: string | null;
-  onExportPdf?: () => Promise<void>;
+  onExportPdf?: () => Promise<boolean>;
   pdfStatus?: 'idle' | 'generating' | 'done' | 'error';
 }
 
@@ -100,9 +100,11 @@ export function PostCompletionFooter({
 
 export function FreePreviewOverlay({
   previewText,
+  isSample,
   onUpgrade,
 }: {
   previewText: string;
+  isSample?: boolean;
   onUpgrade: () => void;
 }) {
   const firedRef = useRef(false);
@@ -137,7 +139,7 @@ export function FreePreviewOverlay({
         <UpgradeCta variant="overlay" onUpgrade={onUpgrade} />
       </div>
 
-      <Disclaimer />
+      <Disclaimer isSample={isSample} />
     </div>
   );
 }

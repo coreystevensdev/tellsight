@@ -218,7 +218,15 @@ adminRouter.patch('/stat-corrections/:orgId/:id', async (req: Request, res: Resp
     action: AUDIT_ACTIONS.ADMIN_STAT_CORRECTION_RESOLVED,
     targetType: 'stat_correction',
     targetId: String(correctionId),
-    metadata: { status: parsed.data.status },
+    // Both checks narrow the same branch, but TS can't link the two variables.
+    metadata:
+      resolution.status === 'approved' && parsed.data.status === 'approved'
+        ? {
+            status: resolution.status,
+            expiresInDays: parsed.data.expiresInDays,
+            expiresAt: resolution.expiresAt.toISOString(),
+          }
+        : { status: resolution.status },
   });
 
   logger.info(
