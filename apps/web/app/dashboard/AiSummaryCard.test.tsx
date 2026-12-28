@@ -621,6 +621,8 @@ describe('AiSummaryCard', () => {
       // after click, skeleton renders, hook called with the real datasetId
       expect(mockUseAiStream).toHaveBeenLastCalledWith(42);
       expect(screen.queryByText('Your data has been updated')).toBeNull();
+      // the API counts the request itself, so a client event would count it twice
+      expect(mockTrackClientEvent).not.toHaveBeenCalled();
     });
 
     it('Refresh button is disabled when datasetId is null', () => {

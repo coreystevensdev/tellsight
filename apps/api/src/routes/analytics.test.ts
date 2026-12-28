@@ -96,10 +96,10 @@ describe('POST /analytics/events', () => {
     expect(mockTrackEvent).not.toHaveBeenCalled();
   });
 
-  // These two are what made the cast findings exploitable: the client could
+  // The first two are what made the cast findings exploitable: the client could
   // forge the event and therefore the metadata that two admin aggregates read.
-  // Neither is ever sent by the browser, so refusing them breaks nothing.
-  it.each(['ai.summary_completed', 'alert.clicked'])(
+  // None is ever sent by the browser, so refusing them breaks nothing.
+  it.each(['ai.summary_completed', 'alert.clicked', 'ai.summary_requested'])(
     'rejects the server-emitted event %s',
     async (eventName) => {
       const res = await post({ eventName, metadata: { inputTokens: 'x', fireId: 'y' } });

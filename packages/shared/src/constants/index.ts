@@ -177,16 +177,14 @@ export type AnalyticsEventName =
 // compliance panel.
 //
 // Derived from the actual trackClientEvent call sites in apps/web, not chosen.
-// ai.summary_requested is here because the client genuinely emits it on a stale
-// refresh as well as the server; the two exploited names are not, because
-// nothing in the browser ever sends them.
+// ai.summary_requested is not here: the API records it for every summary it is
+// asked for, a stale refresh included, so a client copy counted those twice.
 //
 // trackClientEvent's parameter is typed to this set, so a client call site using
 // anything else fails type-check rather than silently 400ing into the
 // swallowed catch in lib/analytics.ts.
 export const CLIENT_POSTABLE_EVENTS = [
   ANALYTICS_EVENTS.AI_PREVIEW_VIEWED,
-  ANALYTICS_EVENTS.AI_SUMMARY_REQUESTED,
   ANALYTICS_EVENTS.CHART_FILTERED,
   ANALYTICS_EVENTS.DASHBOARD_VIEWED,
   ANALYTICS_EVENTS.INSIGHT_CHART_OPENED,

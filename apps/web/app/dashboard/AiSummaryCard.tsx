@@ -130,10 +130,7 @@ export function AiSummaryCard({
 
   const displayText = hasCached ? stripDisplayTags(cachedContent ?? '') : text;
 
-  const refreshInsights = () => {
-    trackClientEvent(ANALYTICS_EVENTS.AI_SUMMARY_REQUESTED, { reason: 'stale_refresh' });
-    setRefreshing(true);
-  };
+  const refreshInsights = () => setRefreshing(true);
 
   // Metadata comes with the stream, or with the stored summary the page was rendered with.
   const metadata = streamMetadata ?? cachedMetadata ?? null;
