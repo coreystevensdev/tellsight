@@ -72,11 +72,6 @@ export const RATE_LIMITS = {
   statCorrectionTier1: { max: 3, windowMs: 300_000 },
 } as const;
 
-export const ROLES = {
-  OWNER: 'owner',
-  MEMBER: 'member',
-} as const;
-
 export const INVITES = {
   DEFAULT_EXPIRY_DAYS: 7,
   TOKEN_BYTES: 32,
@@ -219,8 +214,9 @@ export function statTagGlobal(): RegExp {
 export function statTagCapture(): RegExp {
   return /<stat\s+id="(\w+)"\s*\/>/g;
 }
+// A chunk can end anywhere, so the first letters of the name count as well.
 export function statTagOpenFragment(): RegExp {
-  return /<stat(?:\s[^>]*)?$/;
+  return /<(?:s|st|sta|stat(?:\s[^>]*)?)?$/;
 }
 
 // Convenience: strip all fully-formed <stat id="..."/> tokens from text.
@@ -248,7 +244,7 @@ export function citeTagCapture(): RegExp {
 // Also hides a bare "<cite" or "<cite/" fragment with no attribute at all,
 // not just one mid-attribute, since the id is now optional in the tag itself.
 export function citeTagOpenFragment(): RegExp {
-  return /<cite\/?(?:\s[^>]*)?$/;
+  return /<(?:c|ci|cit|cite\/?(?:\s[^>]*)?)?$/;
 }
 // Covers the orphaned </cite> an off-script open/close pair leaves behind
 // once the (now-optional-slash) opening regex above eats the opening half.
@@ -389,13 +385,6 @@ export const EMAIL_CHART_COLORS = {
   grid: '#e4e4e4',
   background: '#ffffff',
   mutedForeground: '#717171',
-} as const;
-
-export const DEMO_MODE_STATES = {
-  SEED_ONLY: 'seed_only',
-  SEED_PLUS_USER: 'seed_plus_user',
-  USER_ONLY: 'user_only',
-  EMPTY: 'empty',
 } as const;
 
 // What Pro costs, in the app's own words. The amount actually charged is the
