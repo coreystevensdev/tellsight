@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { useIsMobile } from '@/lib/hooks/useIsMobile';
 import { getStatChartConfig } from './charts/statChartMap';
@@ -30,9 +32,11 @@ export function InsightChartSheet({
   details,
 }: InsightChartSheetProps) {
   const isMobile = useIsMobile();
-  const config = statId ? getStatChartConfig(statId) : null;
+  // Closing clears statId, so the last one is what the sheet shows while it slides out.
+  const [shownId, setShownId] = useState(statId);
+  if (statId && statId !== shownId) setShownId(statId);
+  const config = shownId ? getStatChartConfig(shownId) : null;
 
-  // sheet stays mounted during transition; nothing to render until a binding opens it
   if (!config) return null;
 
   return (
@@ -56,15 +60,15 @@ export function InsightChartSheet({
           )}
 
           <div className="min-h-[220px]">
-            {(statId === 'runway' || statId === 'cash_forecast') && (cashHistory || cashForecast) ? (
+            {shownId === 'runway' || shownId === 'cash_forecast' ? (
               <RunwayTrendChart
                 data={cashHistory ?? []}
                 forecast={cashForecast}
                 variant="full"
               />
             ) : (
-              <div className="flex h-[220px] items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
-                Open the dashboard to view the full {config.label.toLowerCase()} chart.
+              <div className="flex h-[220px] items-center justify-center rounded-lg border border-dashed border-border px-6 text-center text-sm text-muted-foreground">
+                The full chart is with the others on this dashboard. Close this panel to see it.
               </div>
             )}
           </div>
