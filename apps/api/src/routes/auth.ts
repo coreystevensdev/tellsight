@@ -12,6 +12,7 @@ import {
   endSession,
   signUpWithPassword,
   logInWithPassword,
+  isCurrentPassword,
   requestPasswordReset,
   resetPassword,
 } from '../services/auth/index.js';
@@ -36,13 +37,14 @@ interface SessionSubject {
   org: { id: number; name: string; slug: string };
   membership: { role: string };
   isNewUser: boolean;
+  checkedPasswordHash?: string;
 }
 
 /** Shared by every route that ends in an authenticated session (OAuth
  * callback, signup, password login, password reset): issue a token pair,
  * set the session cookies, and respond with the same session shape. */
 async function respondWithSession(req: Request, res: Response, subject: SessionSubject) {
-  const { user, org, membership, isNewUser } = subject;
+  const { user, org, membership, isNewUser, checkedPasswordHash } = subject;
 
   const { accessToken, refreshToken } = await createTokenPair(
     user.id,
@@ -50,6 +52,13 @@ async function respondWithSession(req: Request, res: Response, subject: SessionS
     membership.role as 'owner' | 'member',
     user.isPlatformAdmin,
   );
+
+  // A password reset ends every session it can see, so one that landed since the
+  // password was checked missed this session. Look again now that it exists.
+  if (checkedPasswordHash && !(await isCurrentPassword(user.id, checkedPasswordHash))) {
+    await endSession(refreshToken);
+    throw new AuthenticationError('Invalid email or password');
+  }
 
   setCookie(res, AUTH.COOKIE_NAMES.ACCESS_TOKEN, accessToken, 15 * 60);
   setCookie(res, AUTH.COOKIE_NAMES.REFRESH_TOKEN, refreshToken, 7 * 24 * 60 * 60);
