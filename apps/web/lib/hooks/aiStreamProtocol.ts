@@ -147,12 +147,14 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
   }
 }
 
+// A chunk can stop anywhere, even between an event's two lines, so nothing is read until the
+// blank line that ends the event is in.
 export function parseSseLines(buffer: string, dispatch: (action: StreamAction) => void): string {
-  const lines = buffer.split('\n');
-  const remainder = lines.pop() ?? '';
+  const end = buffer.lastIndexOf('\n\n');
+  if (end === -1) return buffer;
   let currentEvent = '';
 
-  for (const line of lines) {
+  for (const line of buffer.slice(0, end).split('\n')) {
     if (line.startsWith('event: ')) {
       currentEvent = line.slice(7).trim();
     } else if (line.startsWith('data: ')) {
@@ -192,5 +194,5 @@ export function parseSseLines(buffer: string, dispatch: (action: StreamAction) =
     }
   }
 
-  return remainder;
+  return buffer.slice(end + 2);
 }
