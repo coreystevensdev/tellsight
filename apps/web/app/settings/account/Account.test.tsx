@@ -73,7 +73,7 @@ describe('Account deletion', () => {
   });
 
   // The one refusal the server has, and the only one a person can act on.
-  it('names the orgs that need a new owner first', async () => {
+  it('names the orgs whose other members have to be removed first', async () => {
     const user = userEvent.setup({ delay: null });
     vi.mocked(global.fetch).mockResolvedValue(fail({
       error: { message: 'Transfer ownership', details: { organizations: [{ orgId: 3, orgName: 'Sunrise Cafe' }] } },
@@ -84,10 +84,11 @@ describe('Account deletion', () => {
     await user.click(screen.getByRole('button', { name: /delete account/i }));
 
     expect(await screen.findByText('Sunrise Cafe')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Remove the other members' })).toHaveAttribute('href', '/settings/invites');
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it('says the account survived when the request never lands', async () => {
+  it('does not claim to know what happened when no reply arrives', async () => {
     const user = userEvent.setup({ delay: null });
     vi.mocked(global.fetch).mockRejectedValue(new Error('offline'));
     render(<Account />);
@@ -95,7 +96,7 @@ describe('Account deletion', () => {
     await arm(user);
     await user.click(screen.getByRole('button', { name: /delete account/i }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/has not been deleted/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/can't tell whether your account was deleted/i);
     expect(replace).not.toHaveBeenCalled();
   });
 });

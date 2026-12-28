@@ -16,10 +16,12 @@ import { useAlertRules } from './useAlertRules';
 export type { AlertRule } from './alertRuleModel';
 
 interface Props {
-  initial: AlertRule[];
+  // null when the rules could not be loaded.
+  initial: AlertRule[] | null;
+  isOwner: boolean;
 }
 
-export default function AlertRules({ initial }: Props) {
+export default function AlertRules({ initial, isOwner }: Props) {
   const {
     rules,
     error,
@@ -38,7 +40,7 @@ export default function AlertRules({ initial }: Props) {
     toggleEnabled,
     unmuteRule,
     deleteRule,
-  } = useAlertRules(initial);
+  } = useAlertRules(initial ?? []);
 
   return (
     <div className="min-h-screen bg-background">
@@ -50,8 +52,13 @@ export default function AlertRules({ initial }: Props) {
             <p className="mt-1 text-sm text-muted-foreground">
               Get notified between weekly digests when a number crosses a threshold you care about.
             </p>
+            {!isOwner && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Only owners can add or change alert rules.
+              </p>
+            )}
           </div>
-          {!formOpen && rules.length > 0 && (
+          {isOwner && !formOpen && rules.length > 0 && (
             <button
               onClick={openCreateForm}
               className="flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
@@ -88,20 +95,28 @@ export default function AlertRules({ initial }: Props) {
           />
         )}
 
-        {rules.length === 0 && !formOpen ? (
+        {initial === null ? (
+          <p className="text-sm text-muted-foreground">
+            We couldn&apos;t load your alert rules. Reload the page in a moment.
+          </p>
+        ) : rules.length === 0 && !formOpen ? (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border/60 bg-muted/30 px-8 py-16 text-center">
             <Bell className="mb-1 h-10 w-10 text-muted-foreground/40" aria-hidden="true" />
             <p className="text-sm font-medium text-foreground">No alert rules yet</p>
-            <p className="max-w-[320px] text-sm text-muted-foreground">
-              Set a threshold on runway, margin, burn rate, break-even, or an anomaly, and
-              we&apos;ll email you the moment it crosses.
-            </p>
-            <button
-              onClick={openCreateForm}
-              className="mt-2 rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              Create your first alert rule
-            </button>
+            {isOwner && (
+              <>
+                <p className="max-w-[320px] text-sm text-muted-foreground">
+                  Set a threshold on runway, margin, burn rate, break-even, or an anomaly, and
+                  we&apos;ll email you the moment it crosses.
+                </p>
+                <button
+                  onClick={openCreateForm}
+                  className="mt-2 rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                  Create your first alert rule
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <ul className="flex flex-col gap-3">
@@ -128,56 +143,62 @@ export default function AlertRules({ initial }: Props) {
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
-                  {isAlertMuted(rule) && (
+                {isOwner ? (
+                  <div className="flex shrink-0 items-center gap-2">
+                    {isAlertMuted(rule) && (
+                      <button
+                        onClick={() => unmuteRule(rule)}
+                        disabled={busyId === rule.id}
+                        className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {busyId === rule.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          'Unmute now'
+                        )}
+                      </button>
+                    )}
                     <button
-                      onClick={() => unmuteRule(rule)}
+                      onClick={() => toggleEnabled(rule)}
                       disabled={busyId === rule.id}
-                      className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                      aria-pressed={rule.enabled}
+                      className={cn(
+                        'rounded-md border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                        rule.enabled
+                          ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
+                          : 'border-border bg-background text-muted-foreground hover:bg-accent',
+                      )}
                     >
                       {busyId === rule.id ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : rule.enabled ? (
+                        'On'
                       ) : (
-                        'Unmute now'
+                        'Off'
                       )}
                     </button>
-                  )}
-                  <button
-                    onClick={() => toggleEnabled(rule)}
-                    disabled={busyId === rule.id}
-                    aria-pressed={rule.enabled}
-                    className={cn(
-                      'rounded-md border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-                      rule.enabled
-                        ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
-                        : 'border-border bg-background text-muted-foreground hover:bg-accent',
-                    )}
-                  >
-                    {busyId === rule.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : rule.enabled ? (
-                      'On'
-                    ) : (
-                      'Off'
-                    )}
-                  </button>
-                  <button
-                    onClick={() => openEditForm(rule)}
-                    disabled={busyId === rule.id}
-                    className="rounded-md border border-border bg-background p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-                    aria-label="Edit alert rule"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    onClick={() => deleteRule(rule.id)}
-                    disabled={busyId === rule.id}
-                    className="rounded-md border border-border bg-background p-1.5 text-muted-foreground transition-colors hover:border-destructive hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
-                    aria-label="Delete alert rule"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                    <button
+                      onClick={() => openEditForm(rule)}
+                      disabled={busyId === rule.id}
+                      className="rounded-md border border-border bg-background p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                      aria-label="Edit alert rule"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      onClick={() => deleteRule(rule.id)}
+                      disabled={busyId === rule.id}
+                      className="rounded-md border border-border bg-background p-1.5 text-muted-foreground transition-colors hover:border-destructive hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
+                      aria-label="Delete alert rule"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                    {rule.enabled ? 'On' : 'Off'}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

@@ -30,6 +30,10 @@ export function useAlertRules(initial: AlertRule[]) {
       setError('Only organization owners can manage alert rules.');
       return;
     }
+    if (caughtError instanceof ApiClientError && caughtError.status === 409) {
+      setError('You already have an alert rule of this type. Edit or delete that one instead.');
+      return;
+    }
     setError(caughtError instanceof Error ? caughtError.message : fallback);
   }
 

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { AUTH } from 'shared/constants';
 import { apiServer } from '@/lib/api-server';
+import { extractIsOwner } from '@/lib/auth-utils';
 import AlertRules, { type AlertRule } from './AlertRules';
 
 export const metadata: Metadata = {
@@ -17,15 +18,15 @@ export default async function AlertRulesPage() {
     redirect('/login?redirect=/settings/alerts');
   }
 
-  let initial: AlertRule[] = [];
+  let initial: AlertRule[] | null = null;
   try {
     const res = await apiServer<AlertRule[]>('/org/alert-rules', {
       cookies: cookieStore.toString(),
     });
     initial = res.data;
   } catch {
-    // Fall through to an empty list; the client component can still create a rule.
+    // null, not an empty list: an outage must not read as having no rules.
   }
 
-  return <AlertRules initial={initial} />;
+  return <AlertRules initial={initial} isOwner={extractIsOwner(accessToken)} />;
 }
