@@ -140,6 +140,51 @@ describe('apiClient 401 recovery', () => {
     await expect(apiClient('/datasets')).rejects.toBeInstanceOf(ApiClientError);
   });
 
+  // The original 401 would tell someone who is still signed in that they aren't.
+  it.each([
+    ['is rate limited', () => Promise.resolve(json({ error: { code: 'RATE_LIMITED', message: 'Too many requests' } }, 429))],
+    ['hits a server error', () => Promise.resolve(new Response('<html>502</html>', { status: 502 }))],
+    ['never arrives', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('reports a passing problem, not a lost session, when the renewal %s', async (_label, renewal) => {
+    fetchMock
+      .mockResolvedValueOnce(json({ error: { code: 'AUTHENTICATION_REQUIRED', message: 'expired' } }, 401))
+      .mockImplementationOnce(renewal);
+    const { apiClient } = await freshClient();
+
+    const err = (await apiClient('/datasets').catch((e: unknown) => e)) as ClientError;
+
+    expect(err.status).toBe(503);
+    expect(err.message).toMatch(/wait a minute, then try again/i);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops waiting for a renewal that hangs, and sends no second one while it is out', async () => {
+    vi.useFakeTimers();
+    try {
+      let answerRenewal!: (res: Response) => void;
+      fetchMock.mockImplementation((url: string) =>
+        url === '/api/auth/refresh'
+          ? new Promise((resolve) => { answerRenewal = resolve; })
+          : Promise.resolve(json({}, 401)),
+      );
+      const { fetchWithSession } = await freshClient();
+
+      const first = fetchWithSession('/api/a');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect((await first).status).toBe(503);
+
+      const second = fetchWithSession('/api/b');
+      await vi.advanceTimersByTimeAsync(0);
+      fetchMock.mockImplementation(async () => json({ data: 'b' }));
+      answerRenewal(json({}));
+
+      expect(await (await second).json()).toEqual({ data: 'b' });
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/api/auth/refresh')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not refresh on a non-401 failure', async () => {
     fetchMock.mockResolvedValueOnce(json({ error: { code: 'BOOM', message: 'server' } }, 500));
     const { apiClient } = await freshClient();

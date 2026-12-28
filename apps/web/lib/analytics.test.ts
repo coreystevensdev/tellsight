@@ -31,6 +31,21 @@ describe('trackClientEvent', () => {
     }));
   });
 
+  it('renews a session whose 15 minutes are up instead of losing the event', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    trackClientEvent(ANALYTICS_EVENTS.TRANSPARENCY_PANEL_OPENED);
+
+    await vi.waitFor(() => expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual([
+      '/api/analytics',
+      '/api/auth/refresh',
+      '/api/analytics',
+    ]));
+  });
+
   it('swallows fetch errors silently', () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network'));
 

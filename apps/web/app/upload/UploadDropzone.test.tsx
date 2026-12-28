@@ -358,6 +358,38 @@ describe('UploadDropzone', () => {
     });
   });
 
+  it('does not call the reader signed out when the session renewal is rate limited', async () => {
+    mockXhrResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Missing access token' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 429 }));
+
+    render(<UploadDropzone />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    simulateUpload(input, new File(['date,amount,category\n2024-01-01,100,Food'], 'test.csv', { type: 'text/csv' }));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+
+    expect(await screen.findByText(/couldn't renew your session just now/i)).toBeInTheDocument();
+    expect(screen.queryByText(/missing access token/i)).not.toBeInTheDocument();
+  });
+
+  it('says to try again when the reply is not JSON, as a proxy error page is not', async () => {
+    xhrInstance.addEventListener = vi.fn((event: string, handler: () => void) => {
+      if (event !== 'load') return;
+      setTimeout(() => {
+        xhrInstance.status = 502;
+        xhrInstance.responseText = '<html>502 Bad Gateway</html>';
+        handler();
+      }, 0);
+    });
+
+    render(<UploadDropzone />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    simulateUpload(input, new File(['date,amount,category\n2024-01-01,100,Food'], 'test.csv', { type: 'text/csv' }));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+
+    expect(await screen.findByText(/something went wrong on our end\. try the upload again/i)).toBeInTheDocument();
+    expect(screen.queryByText(/parse/i)).not.toBeInTheDocument();
+  });
+
   it('opens file picker on Enter key', () => {
     render(<UploadDropzone />);
 
@@ -519,15 +551,18 @@ describe('UploadDropzone', () => {
       });
     });
 
-    it('shows error state on network failure during confirm', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network error')));
+    it.each([
+      ['the connection drops', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['the reply is not JSON', () => Promise.resolve(new Response('<html>502</html>', { status: 502 }))],
+    ])('does not claim to know whether the data was saved when %s', async (_label, reply) => {
+      vi.stubGlobal('fetch', vi.fn(reply));
 
       await uploadAndWaitForPreview();
 
       fireEvent.click(screen.getByRole('button', { name: /upload 40 rows/i }));
 
       await waitFor(() => {
-        expect(screen.getByText(/network error/i)).toBeInTheDocument();
+        expect(screen.getByText(/we can't tell whether your data was saved/i)).toBeInTheDocument();
       });
     });
 

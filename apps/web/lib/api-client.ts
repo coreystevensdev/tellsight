@@ -22,9 +22,20 @@ export class ApiClientError extends Error {
   }
 }
 
-let refreshPromise: Promise<boolean> | null = null;
+type Renewal = 'renewed' | 'signed_out' | 'try_later';
 
-async function postRefresh(): Promise<boolean> {
+const RENEWAL_WAIT_MS = 10_000;
+
+export const RENEWAL_FAILED = {
+  error: {
+    code: 'SESSION_RENEWAL_FAILED',
+    message: "We couldn't renew your session just now. Wait a minute, then try again.",
+  },
+};
+
+let refreshPromise: Promise<Renewal> | null = null;
+
+async function postRefresh(): Promise<Renewal> {
   try {
     const response = await fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
@@ -33,29 +44,40 @@ async function postRefresh(): Promise<boolean> {
     // 409 is REFRESH_RACE: the token was replaced or signed out seconds ago, so
     // another tab may have put newer cookies in the jar by now. Report success and
     // let the caller retry the original request once with whatever is there.
-    return response.ok || response.status === 409;
+    if (response.ok || response.status === 409) return 'renewed';
+    // The rate limit and an outage both pass, so neither one means signed out.
+    return response.status === 429 || response.status >= 500 ? 'try_later' : 'signed_out';
   } catch {
-    return false;
+    return 'try_later';
   }
 }
 
 // Concurrent 401s share one in-flight refresh, so a page full of requests spends
 // one of the ten a minute allows. Exported for the upload, which needs XHR for its
 // progress bar and can't go through fetchWithSession.
-export function attemptRefresh(): Promise<boolean> {
+export function attemptRefresh(): Promise<Renewal> {
   if (!refreshPromise) {
     refreshPromise = postRefresh().finally(() => {
       refreshPromise = null;
     });
   }
-  return refreshPromise;
+  // Gives up waiting without aborting. The API may have swapped the token already, and dropping
+  // that reply would leave this browser holding a spent one, which reads as theft.
+  const giveUp = new Promise<Renewal>((resolve) => {
+    setTimeout(() => resolve('try_later'), RENEWAL_WAIT_MS);
+  });
+  return Promise.race([refreshPromise, giveUp]);
 }
 
 // For callers that need the Response itself, such as streams and fetchers that
 // fall back instead of throwing.
 export async function fetchWithSession(input: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(input, init);
-  return response.status === 401 && (await attemptRefresh()) ? fetch(input, init) : response;
+  if (response.status !== 401) return response;
+
+  const renewal = await attemptRefresh();
+  if (renewal === 'renewed') return fetch(input, init);
+  return renewal === 'try_later' ? Response.json(RENEWAL_FAILED, { status: 503 }) : response;
 }
 
 export async function apiClient<T>(
