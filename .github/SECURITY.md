@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-If you find a security issue in Tellsight, please email **cstevens3446@gmail.com** with:
+If you find a security issue in Tellsight, please email **coreystevensdev@gmail.com** with:
 
 - A description of the issue.
 - Steps to reproduce, ideally with the smallest input that triggers it.
