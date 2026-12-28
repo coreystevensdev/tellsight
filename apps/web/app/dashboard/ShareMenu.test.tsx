@@ -10,6 +10,9 @@ vi.mock('@/components/ui/sheet', () => ({
   Sheet: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
     open ? <div data-testid="share-sheet">{children}</div> : null,
   SheetContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SheetHeader: ({ children }: { children: React.ReactNode }) => (
+    <div data-slot="sheet-header">{children}</div>
+  ),
   SheetTitle: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
 }));
 
@@ -285,6 +288,23 @@ describe('ShareFab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /share insight/i }));
     expect(screen.getByTestId('share-sheet')).toBeTruthy();
+  });
+
+  it('keeps the title off the edge of the sheet', () => {
+    mockIsMobile = true;
+    render(
+      <ShareFab
+        visible
+        status="idle"
+        onGenerate={noop}
+        onDownload={noop}
+        onCopy={noop}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /share insight/i }));
+
+    expect(screen.getByText('Share insight').closest('[data-slot="sheet-header"]')).not.toBeNull();
   });
 
   it('shows a link the clipboard refused in the sheet', () => {

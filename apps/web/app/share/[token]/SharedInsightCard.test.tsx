@@ -91,6 +91,17 @@ describe('SharedInsightCard', () => {
     expect(screen.queryByText(/cite id=/)).toBeNull();
     expect(screen.getByText(/Revenue grew 12%/)).toBeInTheDocument();
   });
+
+  it('draws no empty paragraph where a tag stood alone', () => {
+    render(
+      <SharedInsightCard
+        {...baseProps}
+        aiSummaryContent={'Revenue grew.\n\n <stat id="cash_flow"/> \n\nRent held.'}
+      />,
+    );
+
+    expect(screen.getByText('Revenue grew.').parentElement!.children).toHaveLength(2);
+  });
 });
 
 describe('ShareError', () => {

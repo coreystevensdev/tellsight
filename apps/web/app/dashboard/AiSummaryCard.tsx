@@ -17,7 +17,7 @@ import {
   StreamingCursor,
 } from './AiSummaryStates';
 import { AiSummaryDetailSheets, useAiSummaryDetails } from './AiSummaryDetails';
-import { FREE_PREVIEW_WORD_LIMIT, ANALYTICS_EVENTS } from 'shared/constants';
+import { FREE_PREVIEW_WORD_LIMIT, ANALYTICS_EVENTS, SAMPLE_PROMPT_VERSION } from 'shared/constants';
 
 import type { SubscriptionTier, TransparencyMetadata } from 'shared/types';
 
@@ -179,6 +179,7 @@ export function AiSummaryCard({
 
   const completionFooter = (
     <PostCompletionFooter
+      isSample={metadata?.promptVersion === SAMPLE_PROMPT_VERSION}
       onToggleTransparency={onToggleTransparency}
       transparencyOpen={transparencyOpen}
       onShare={onShare}

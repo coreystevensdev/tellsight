@@ -3,6 +3,7 @@
 import { Info } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { splitParagraphs } from '@/lib/hooks/aiStreamProtocol';
 import { InsightChartChip } from './InsightChartChip';
 import { InsightChartThumbnail } from './InsightChartThumbnail';
 import { NUMBER_PATTERN } from './numberPattern';
@@ -71,7 +72,7 @@ export function SummaryText({
   cashForecast,
   isMobile,
 }: SummaryTextProps) {
-  const paragraphs = text.split('\n\n').filter(Boolean);
+  const paragraphs = splitParagraphs(text);
   const bindingByIndex = new Map<number, string>();
   for (const binding of bindings ?? []) {
     bindingByIndex.set(binding.paragraphIndex, binding.statId);
