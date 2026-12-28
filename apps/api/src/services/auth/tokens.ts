@@ -48,7 +48,7 @@ export async function verifyAccessToken(token: string): Promise<JwtPayload> {
     const { payload } = await jwtVerify(token, getSecret());
     return jwtPayloadSchema.parse(payload);
   } catch {
-    throw new AuthenticationError('Invalid or expired access token');
+    throw new AuthenticationError();
   }
 }
 
