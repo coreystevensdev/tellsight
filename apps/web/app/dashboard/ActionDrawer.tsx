@@ -1,6 +1,6 @@
 'use client';
 
-import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useIsMobile } from '@/lib/hooks/useIsMobile';
@@ -20,13 +20,15 @@ export function ActionDrawer() {
         side={isMobile ? 'bottom' : 'right'}
         className={isMobile ? 'h-[85vh] rounded-t-xl' : 'sm:max-w-lg'}
       >
-        <SheetTitle>Pending proposals</SheetTitle>
-        <SheetDescription className="sr-only">
-          Findings the agent flagged for review, with a recommendation you can approve or dismiss.
-        </SheetDescription>
+        <SheetHeader>
+          <SheetTitle>Pending proposals</SheetTitle>
+          <SheetDescription className="sr-only">
+            Findings the agent flagged for review, with a recommendation you can approve or dismiss.
+          </SheetDescription>
+        </SheetHeader>
 
         <div
-          className="mt-4 flex flex-col gap-3 overflow-y-auto px-4 pb-6"
+          className="flex flex-col gap-3 overflow-y-auto px-4 pb-6"
           aria-live="polite"
           aria-busy={status === 'loading'}
         >

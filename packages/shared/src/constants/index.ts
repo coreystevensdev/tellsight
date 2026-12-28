@@ -366,6 +366,11 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
 export const AI_DISCLAIMER =
   'AI-generated analysis, not financial advice. Verify with your accountant.' as const;
 
+// Marks the demo summary the seed fills in itself when it can't get one from Claude.
+export const SAMPLE_PROMPT_VERSION = 'sample' as const;
+
+export const SAMPLE_DISCLAIMER = 'Sample analysis, not financial advice.' as const;
+
 export const ALERT_DISCLAIMER =
   'Information only. Not financial advice. Consult your accountant for decisions.' as const;
 

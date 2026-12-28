@@ -44,6 +44,7 @@ const mockGetRowsByDataset = vi.fn().mockResolvedValue([]);
 const mockGetBusinessProfile = vi.fn().mockResolvedValue(null);
 const mockGetRowCount = vi.fn().mockResolvedValue(100);
 const mockGetSeedOrgId = vi.fn();
+const mockGetDatasetById = vi.fn();
 vi.mock('../db/queries/index.js', () => ({
   aiSummariesQueries: {
     getCachedSummary: (...args: unknown[]) => mockGetCachedSummary(...args),
@@ -55,6 +56,9 @@ vi.mock('../db/queries/index.js', () => ({
   dataRowsQueries: {
     getRowCount: (...args: unknown[]) => mockGetRowCount(...args),
     getRowsByDataset: (...args: unknown[]) => mockGetRowsByDataset(...args),
+  },
+  datasetsQueries: {
+    getDatasetById: (...args: unknown[]) => mockGetDatasetById(...args),
   },
   orgsQueries: {
     getBusinessProfile: (...args: unknown[]) => mockGetBusinessProfile(...args),
@@ -559,6 +563,30 @@ describe('opening a citation without a session', () => {
     expect(body.meta.total).toBe(1);
     expect(body.data[0]!.amount).toBe('9000.00');
     expect(withRlsContext).toHaveBeenCalledWith(SEED_ORG_ID, false, expect.any(Function));
+  });
+
+  it('asks for a sign-in when the data set is not the demo', async () => {
+    mockGetRowsByDataset.mockResolvedValue([]);
+    mockGetDatasetById.mockResolvedValue(undefined);
+
+    for (const path of [statPath, `${statPath}/rows`]) {
+      const res = await fetch(`${publicUrl}${path}`);
+      const body = await res.json() as { error: { code: string } };
+
+      expect(res.status).toBe(401);
+      expect(body.error.code).toBe('AUTHENTICATION_REQUIRED');
+    }
+    expect(mockGetDatasetById).toHaveBeenCalledWith(SEED_ORG_ID, 42, expect.anything());
+  });
+
+  it('says a figure is gone when the demo no longer has it', async () => {
+    mockGetDatasetById.mockResolvedValue({ id: 42 });
+
+    const res = await fetch(`${publicUrl}/ai-summaries/42/stats/${encodeURIComponent('42:total:Gone:category')}`);
+    const body = await res.json() as { error: { message: string } };
+
+    expect(res.status).toBe(404);
+    expect(body.error.message).toBe('This citation is no longer available');
   });
 
   it.each(['access_token', 'refresh_token'])(

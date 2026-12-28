@@ -1,7 +1,5 @@
 import { test, expect } from '@playwright/test';
 
-import { getSeedDatasetId, cleanupFixtureConnection } from './helpers/fixtures';
-
 test.describe('Dashboard', () => {
   test('loads with seed data and renders key elements', async ({ page }) => {
     await page.goto('/dashboard');
@@ -19,35 +17,16 @@ test.describe('Dashboard', () => {
     await expect(charts.first()).toBeVisible({ timeout: 15_000 });
   });
 
-  test('AI summary card renders when seed summary exists', async ({ page }) => {
+  test('AI summary card renders the seed summary', async ({ page }) => {
     await page.goto('/dashboard');
-    await page.locator('#dashboard-heading').waitFor({ timeout: 15_000 });
 
-    // The skip is gated on whether a summary exists in the database, not on
-    // whether one is visible on the page. Skipping because the element under
-    // test is missing means a completely broken AI summary skips green, which
-    // is the failure mode this test exists to catch.
-    const datasetId = await getSeedDatasetId();
-    test.skip(datasetId === null, 'No seed dataset in this environment');
-
-    const cached = await page.request.get(`/api/ai-summaries/${datasetId}/latest`);
-    test.skip(
-      cached.status() === 404,
-      'No seed AI summary stored, expected when CLAUDE_API_KEY is the CI dummy',
-    );
-
-    // Past this point a summary exists, so anything missing is a real failure.
+    // No skip here. The seed stores a summary even when it can't reach Claude,
+    // so a missing card means the seed or the page is broken.
     const summaryRegion = page.locator('[aria-label="AI business summary"]');
     await expect(summaryRegion).toBeVisible({ timeout: 15_000 });
-    // The disclaimer, not "Powered by AI". That string does not exist in the app
-    // and has not for some time; it survives only in a stale _explained.md. It
-    // was also this test's skip condition, so the test skipped silently on every
-    // run instead of failing, which is how it went unnoticed.
-    //
-    // Scope worth being honest about: this path is the anonymous seed summary,
-    // which is never truncated, so it only covers the untruncated case. The
-    // free-tier preview path, where the disclaimer was actually missing, is
-    // covered by AiSummaryCard.test.tsx, which asserts it in both states.
+
+    // The seed summary is never truncated, so this only covers the full text.
+    // AiSummaryCard.test.tsx covers the free preview.
     const disclaimer = page.getByText(/not financial advice/i);
     await expect(disclaimer).toBeVisible();
 
@@ -79,8 +58,4 @@ test.describe('Dashboard', () => {
     await expect(sheet.getByRole('cell', { name: /^\$/ }).first()).toBeVisible();
     await expect(sheet.getByText('Something look wrong?')).toHaveCount(0);
   });
-});
-
-test.afterAll(async () => {
-  await cleanupFixtureConnection();
 });

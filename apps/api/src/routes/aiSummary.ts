@@ -8,12 +8,23 @@ import type { SubscriptionTier, SourceRow } from 'shared/types';
 import { requireUser } from '../lib/requireUser.js';
 import { subscriptionGate } from '../middleware/subscriptionGate.js';
 import { rateLimitAi, rateLimitDashboardCompute } from '../middleware/rateLimiter.js';
-import { aiSummariesQueries, analyticsEventsQueries, dataRowsQueries, orgsQueries } from '../db/queries/index.js';
+import {
+  aiSummariesQueries,
+  analyticsEventsQueries,
+  dataRowsQueries,
+  datasetsQueries,
+  orgsQueries,
+} from '../db/queries/index.js';
 import { dbAdmin } from '../lib/db.js';
 import { trackEvent } from '../services/analytics/trackEvent.js';
 import { streamToSSE } from '../services/aiInterpretation/streamHandler.js';
 import { withRlsContext } from '../lib/rls.js';
-import { NotFoundError, ValidationError, QuotaExceededError } from '../lib/appError.js';
+import {
+  AuthenticationError,
+  NotFoundError,
+  ValidationError,
+  QuotaExceededError,
+} from '../lib/appError.js';
 import { logger } from '../lib/logger.js';
 import { aiSummaryTotal, aiTokensUsed, statCitationTotal } from '../lib/metrics.js';
 import { buildStatDetail } from '../services/curation/statDetail.js';
@@ -32,6 +43,7 @@ const aiSummaryRouter = Router();
 // both call sites below share the fetch-and-resolve logic and just need
 // `if (!resolution) return`.
 async function resolveCitedStatOrNotFound(
+  req: Request,
   res: Response,
   orgId: number,
   isAdmin: boolean,
@@ -40,6 +52,15 @@ async function resolveCitedStatOrNotFound(
 ) {
   const resolution = await fetchAndResolveStat(orgId, isAdmin, rawId, statId);
   if (!resolution) {
+    // Signed out, only the demo's data sets open. Anyone asking for another one loaded the page
+    // in a session that has ended since, so it isn't the figure that's gone.
+    if (!req.user) {
+      const demoDataset = await withRlsContext(orgId, isAdmin, (tx) =>
+        datasetsQueries.getDatasetById(orgId, rawId, tx),
+      );
+      if (!demoDataset) throw new AuthenticationError('Session expired');
+    }
+
     res.status(404).json({
       error: { code: 'NOT_FOUND', message: 'This citation is no longer available' },
     });
@@ -94,7 +115,7 @@ async function sendStatDetail(req: Request, res: Response, orgId: number, isAdmi
     throw new ValidationError('Invalid statId');
   }
 
-  const resolution = await resolveCitedStatOrNotFound(res, orgId, isAdmin, rawId, statId);
+  const resolution = await resolveCitedStatOrNotFound(req, res, orgId, isAdmin, rawId, statId);
   if (!resolution) {
     statCitationTotal.inc({ outcome: 'not_found' });
     return;
@@ -138,7 +159,7 @@ async function sendSourceRows(req: Request, res: Response, orgId: number, isAdmi
   }
   const { limit, offset } = parsedQuery.data;
 
-  const resolution = await resolveCitedStatOrNotFound(res, orgId, isAdmin, rawId, statId);
+  const resolution = await resolveCitedStatOrNotFound(req, res, orgId, isAdmin, rawId, statId);
   if (!resolution) return;
   const { rows, stat } = resolution;
 
@@ -174,7 +195,7 @@ aiSummaryRouter.get('/:datasetId/stats/:statId/rows', rateLimitDashboardCompute,
 
 // The signed-out dashboard shows the demo org's summary, so its citations have
 // to open without a session. The org is pinned, never read from the request:
-// another org's dataset id finds no rows and gets the 404.
+// another org's dataset id finds no rows and gets a 401.
 export const publicCitationRouter = Router();
 
 // A session cookie, even a lapsed one, belongs to the signed-in route, whose 401

@@ -24,6 +24,14 @@ describe('InsightChartSheet', () => {
     expect(screen.getByText('Revenue vs. expenses')).toBeInTheDocument();
   });
 
+  it('keeps the title off the edge of the sheet', () => {
+    render(
+      <InsightChartSheet open={true} onOpenChange={() => {}} statId="cash_flow" />,
+    );
+    const title = screen.getByRole('heading', { name: 'Revenue vs. expenses' });
+    expect(title.closest('[data-slot="sheet-header"]')).not.toBeNull();
+  });
+
   it('renders the source paragraph when provided', () => {
     render(
       <InsightChartSheet

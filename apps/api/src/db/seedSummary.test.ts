@@ -104,7 +104,6 @@ describe('buildSeedSummary', () => {
     expect(findDirectiveLanguage(content)).toEqual([]);
   });
 
-  // The page prints "AI-generated analysis" under whatever text is here.
   it('says Claude did not write it', () => {
     expect(seedIn(DECEMBER).content).toMatch(/sample text .* without calling Claude/i);
   });

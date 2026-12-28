@@ -40,9 +40,18 @@ describe('parseStatBindings', () => {
     expect(parseStatBindings(raw)).toEqual([{ paragraphIndex: 0, statId: 'runway' }]);
   });
 
+  it.each([
+    { where: 'after', raw: 'Cash is tight.\n\n<stat id="runway"/>\n\nSales fell.\n\n<stat id="cash_flow"/>' },
+    { where: 'before', raw: '<stat id="runway"/>\n\nCash is tight.\n\n<stat id="cash_flow"/>\n\nSales fell.' },
+  ])('gives each paragraph the tag that stands alone $where it', ({ raw }) => {
+    expect(parseStatBindings(raw)).toEqual([
+      { paragraphIndex: 0, statId: 'runway' },
+      { paragraphIndex: 1, statId: 'cash_flow' },
+    ]);
+  });
+
   it('filters empty paragraphs so indices stay stable', () => {
-    // triple newline creates an empty segment; .filter(Boolean) drops it,
-    // keeping paragraph indices aligned with the rendered output
+    // four newlines leave an empty segment, which the page doesn't draw
     const raw = 'first <stat id="a"/>\n\n\n\nsecond <stat id="b"/>';
     expect(parseStatBindings(raw)).toEqual([
       { paragraphIndex: 0, statId: 'a' },

@@ -34,6 +34,14 @@ function baseState(overrides: Partial<ReturnType<typeof mockUseActionDrawer>> = 
 }
 
 describe('ActionDrawer', () => {
+  it('keeps the title off the edge of the sheet', () => {
+    mockUseActionDrawer.mockReturnValue(baseState());
+    render(<ActionDrawer />);
+
+    const title = screen.getByRole('heading', { name: 'Pending proposals' });
+    expect(title.closest('[data-slot="sheet-header"]')).not.toBeNull();
+  });
+
   it('shows a loading state', () => {
     mockUseActionDrawer.mockReturnValue(baseState({ status: 'loading' }));
     render(<ActionDrawer />);

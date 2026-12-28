@@ -41,6 +41,21 @@ describe('parseCiteBindings', () => {
     ]);
   });
 
+  it('keeps a tag with its number when a comma sits between them', () => {
+    const raw = 'Revenue was $12,400,<cite id="A"/> margin 12%,<cite id="B"/> and rent rose.';
+    expect(parseCiteBindings(raw)).toEqual([
+      { paragraphIndex: 0, numberIndex: 0, statId: 'A' },
+      { paragraphIndex: 0, numberIndex: 1, statId: 'B' },
+    ]);
+  });
+
+  it.each([
+    'Rent took $5,000, <cite id="B"/>$500 of it for parking.',
+    'Rent took $5,000<cite id="A"/>,<cite id="B"/>$500 of it for parking.',
+  ])('gives a tag that touches the next number to that number: %s', (raw) => {
+    expect(parseCiteBindings(raw)).toContainEqual({ paragraphIndex: 0, numberIndex: 1, statId: 'B' });
+  });
+
   it('drops a tag that does not sit right after a number', () => {
     const raw = 'Revenue was $5,000, up nicely <cite id="1:total:Sales:category"/> this quarter.';
     expect(parseCiteBindings(raw)).toEqual([]);
@@ -158,6 +173,14 @@ describe('parseCiteBindings', () => {
     expect(parseCiteBindings(raw)).toEqual([
       { paragraphIndex: 0, numberIndex: 0, statId: 'X' },
       { paragraphIndex: 0, numberIndex: 0, statId: 'A' },
+    ]);
+  });
+
+  it.each(['<stat id="runway"/>', '<cite id="X"/>'])('does not count a paragraph that holds only %s', (tag) => {
+    const raw = ['Revenue hit $5,000<cite id="A"/>.', tag, 'Rent took $1,200<cite id="B"/>.'].join('\n\n');
+    expect(parseCiteBindings(raw)).toEqual([
+      { paragraphIndex: 0, numberIndex: 0, statId: 'A' },
+      { paragraphIndex: 1, numberIndex: 0, statId: 'B' },
     ]);
   });
 

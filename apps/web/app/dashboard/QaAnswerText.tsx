@@ -4,6 +4,7 @@ import { Info } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { AI_DISCLAIMER, stripAllCiteTags } from 'shared/constants';
 
+import { splitParagraphs } from '@/lib/hooks/aiStreamProtocol';
 import { NUMBER_PATTERN } from './numberPattern';
 import { parseCiteBindings } from './parseCiteBindings';
 
@@ -76,7 +77,7 @@ export function QaAnswerText({
   }
 
   const displayText = stripTrailingDisclaimer(stripAllCiteTags(rawText));
-  const paragraphs = displayText.split('\n\n').filter(Boolean);
+  const paragraphs = splitParagraphs(displayText);
   // If the model included the disclaimer in its own prose, the service avoids
   // appending another one. Preserve that prose and do not add a duplicate footer.
   const showFooter = !displayText.includes(AI_DISCLAIMER);

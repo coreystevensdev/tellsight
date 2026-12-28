@@ -311,7 +311,7 @@ curl -s localhost:3001/ai-summaries/1/stats/1:total:Rent:category/rows
 ```
 
 Without a session these answer for the demo dataset only, and any other dataset
-id gets a 404. With `-b jar.txt` they cover the caller's own datasets, on a
+id gets a 401. With `-b jar.txt` they cover the caller's own datasets, on a
 separate dashboard-compute rate-limit tier, so auditing a number cannot spend
 the caller's summary budget.
 
