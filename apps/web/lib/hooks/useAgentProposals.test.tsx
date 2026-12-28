@@ -257,6 +257,44 @@ describe('useAgentProposals', () => {
     });
   });
 
+  it('brings back only the row whose decision failed when two are decided at once', async () => {
+    const proposalB = { ...proposalA, id: 11 };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ data: [proposalA, proposalB] }));
+    const { result } = renderHook(() => useAgentProposals(true));
+    await waitFor(() => expect(result.current.status).toBe('done'));
+
+    let failFirst!: (value: Response) => void;
+    fetchSpy
+      .mockImplementationOnce(() => new Promise((resolve) => { failFirst = resolve; }))
+      .mockResolvedValueOnce(Response.json({ data: { id: 11 } }));
+
+    let first!: Promise<boolean>;
+    act(() => { first = result.current.resolveProposal(10, 'approved'); });
+    await act(async () => { await result.current.resolveProposal(11, 'approved'); });
+    expect(result.current.proposals).toEqual([]);
+
+    failFirst(Response.json({ error: { message: 'Update failed' } }, { status: 500 }));
+    await act(async () => { await first; });
+
+    expect(result.current.proposals).toEqual([proposalA]);
+  });
+
+  it('clears the error from a failed decision once another one is made', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ data: [proposalA] }))
+      .mockResolvedValueOnce(Response.json({ error: { message: 'Update failed' } }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ data: { id: 10 } }));
+    const { result } = renderHook(() => useAgentProposals(true));
+    await waitFor(() => expect(result.current.status).toBe('done'));
+
+    await act(async () => { await result.current.resolveProposal(10, 'approved'); });
+    expect(result.current.error).toBe('Update failed');
+
+    await act(async () => { await result.current.resolveProposal(10, 'approved'); });
+    expect(result.current.error).toBeNull();
+  });
+
   it('silences a resolveProposal PATCH response that arrives after true unmount, with enabled never flipping', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
       ok: true,

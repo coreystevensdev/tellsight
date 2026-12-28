@@ -59,8 +59,15 @@ export function useAgentProposals(enabled: boolean): UseAgentProposalsResult {
   const status: AgentProposalsStatus = fetched.status;
   const error = resolveError ?? fetched.error;
 
-  const hide = (id: number) => setResolved({ base: fetched.data, ids: [...hidden, id] });
-  const unhide = (id: number) => setResolved({ base: fetched.data, ids: hidden.filter((x) => x !== id) });
+  // Both build on the previous state, since two decisions can be in flight at once.
+  const hide = (id: number) => setResolved((prev) => ({
+    base: fetched.data,
+    ids: [...(prev.base === fetched.data ? prev.ids : []), id],
+  }));
+  const unhide = (id: number) => setResolved((prev) => ({
+    ...prev,
+    ids: prev.ids.filter((x) => x !== id),
+  }));
 
   // enabled flipping false has to stop the in-flight resolves too. The fetch
   // itself is already aborted by useResource's own cleanup.
@@ -92,6 +99,7 @@ export function useAgentProposals(enabled: boolean): UseAgentProposalsResult {
     // a second call for this id is rejected outright, not collapsed by status.
     if (pendingIdsRef.current.has(id)) return false;
 
+    setResolveError(null);
     hide(id);
 
     const controller = new AbortController();

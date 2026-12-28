@@ -7,6 +7,7 @@ import {
   initialStreamState,
   parseSseLines,
   streamReducer,
+  type StreamAction,
 } from './aiStreamProtocol';
 
 export {
@@ -37,6 +38,10 @@ export function useAiStream(datasetId: number | null) {
 
     const controller = new AbortController();
     abortRef.current = controller;
+    // What is still arriving for a cancelled dataset must not land on the next one.
+    const send = (action: StreamAction) => {
+      if (!controller.signal.aborted) dispatch(action);
+    };
 
     try {
       const res = await fetchWithSession(`/api/ai-summaries/${datasetId}`, {
@@ -47,7 +52,7 @@ export function useAiStream(datasetId: number | null) {
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         const errBody = body as { error?: { message?: string; code?: string } };
-        dispatch({
+        send({
           type: 'ERROR',
           message: errBody.error?.message ?? `Request failed (${res.status})`,
           code: errBody.error?.code,
@@ -59,7 +64,7 @@ export function useAiStream(datasetId: number | null) {
       // cache hit, JSON response
       if (res.headers.get('content-type')?.includes('application/json')) {
         const json = await res.json();
-        dispatch({ type: 'CACHE_HIT', content: json.data.content, metadata: json.data.metadata ?? null });
+        send({ type: 'CACHE_HIT', content: json.data.content, metadata: json.data.metadata ?? null });
         return;
       }
 
@@ -71,15 +76,15 @@ export function useAiStream(datasetId: number | null) {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += value;
-        buffer = parseSseLines(buffer, dispatch);
+        buffer = parseSseLines(buffer, send);
       }
 
       if (buffer.trim()) {
-        parseSseLines(buffer + '\n\n', dispatch);
+        parseSseLines(buffer + '\n\n', send);
       }
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
-      dispatch({ type: 'ERROR', message: 'Connection failed', retryable: true });
+      send({ type: 'ERROR', message: 'Connection failed', retryable: true });
     }
   }, [datasetId, cancel]);
 
@@ -103,7 +108,11 @@ export function useAiStream(datasetId: number | null) {
     if (datasetId !== null) {
       start();
     }
-    return cancel;
+    return () => {
+      cancel();
+      // start() refuses to run over a live stream, and this one is over.
+      statusRef.current = 'idle';
+    };
   }, [datasetId, start, cancel]);
 
   return {
