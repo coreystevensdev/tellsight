@@ -17,7 +17,7 @@ export class ValidationError extends AppError {
 }
 
 export class AuthenticationError extends AppError {
-  constructor(message = 'Authentication required') {
+  constructor(message = "You're signed out. Sign in and try again.") {
     super(message, 'AUTHENTICATION_REQUIRED', 401);
   }
 }

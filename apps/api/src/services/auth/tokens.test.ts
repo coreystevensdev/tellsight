@@ -128,7 +128,7 @@ describe('tokenService', () => {
 
     it('throws AuthenticationError for invalid token', async () => {
       await expect(verifyAccessToken('invalid.token.here')).rejects.toThrow(
-        'Invalid or expired access token',
+        "You're signed out. Sign in and try again.",
       );
     });
 
@@ -143,7 +143,7 @@ describe('tokenService', () => {
         .sign(secret);
 
       await expect(verifyAccessToken(expiredToken)).rejects.toThrow(
-        'Invalid or expired access token',
+        "You're signed out. Sign in and try again.",
       );
     });
 
@@ -157,7 +157,7 @@ describe('tokenService', () => {
 
       const tampered = token.slice(0, -5) + 'XXXXX';
       await expect(verifyAccessToken(tampered)).rejects.toThrow(
-        'Invalid or expired access token',
+        "You're signed out. Sign in and try again.",
       );
     });
   });

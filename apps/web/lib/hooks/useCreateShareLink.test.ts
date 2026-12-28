@@ -60,6 +60,22 @@ describe('useCreateShareLink', () => {
     }));
   });
 
+  it('renews a session whose 15 minutes are up and still makes the link', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ data: { url: 'http://x/share/t' } }));
+
+    const { result } = renderHook(() => useCreateShareLink());
+
+    await act(async () => {
+      await result.current.createLink(5);
+    });
+
+    expect(result.current.shareUrl).toBe('http://x/share/t');
+    expect(fetchSpy.mock.calls[1]![0]).toBe('/api/auth/refresh');
+  });
+
   it('fires SHARE_LINK_CREATED analytics event on success', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
       ok: true,

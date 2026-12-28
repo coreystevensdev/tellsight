@@ -11,6 +11,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { fetchWithSession } from '@/lib/api-client';
 import type { SystemHealth, ServiceStatus } from './types';
 
 const SERVICE_LABELS: Record<string, string> = {
@@ -32,7 +33,7 @@ const STATUS_LABELS: Record<ServiceStatus['status'], string> = {
 };
 
 async function fetcher(url: string) {
-  const res = await fetch(url, { credentials: 'include' });
+  const res = await fetchWithSession(url, { credentials: 'include' });
   if (!res.ok) throw new Error(`Health fetch failed: ${res.status}`);
   const json = await res.json();
   return json.data as SystemHealth;

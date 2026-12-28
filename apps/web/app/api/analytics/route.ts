@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+import { AUTH } from 'shared/constants';
 import { webEnv } from '@/lib/config';
 import { forwardedFor } from '@/lib/bff-proxy';
 
@@ -7,6 +8,13 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
+  // Only signed-in people have an account to record against. The API would answer
+  // 401, which the browser prints as an error on the public dashboard.
+  const { ACCESS_TOKEN, REFRESH_TOKEN } = AUTH.COOKIE_NAMES;
+  if (!request.cookies.has(ACCESS_TOKEN) && !request.cookies.has(REFRESH_TOKEN)) {
+    return new NextResponse(null, { status: 204 });
+  }
+
   const cookie = request.headers.get('cookie') || '';
 
   let body: unknown;

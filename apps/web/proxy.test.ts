@@ -208,9 +208,10 @@ describe('protected routes render app chrome', () => {
     .map((entry) => entry.trim().replace(/'/g, ''))
     .filter(Boolean);
 
-  // Without this the whole block passes vacuously if the const is ever renamed.
-  it('found the route list to check', () => {
-    expect(routes.length).toBeGreaterThan(0);
+  // Without this the whole block passes vacuously if the const is ever renamed, and
+  // nobody would notice a page added there but not to the matcher.
+  it('is the list the matcher tests above cover', () => {
+    expect(routes).toEqual(PROTECTED);
   });
 
   it.each(routes)('%s has its own layout rather than inheriting the root', (route) => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { fetchWithSession } from '@/lib/api-client';
 import { useResource } from './useResource';
 import type { AgentProposalResponse } from 'shared/agent';
 
@@ -38,7 +39,7 @@ export function useAgentProposals(enabled: boolean): UseAgentProposalsResult {
   });
 
   const fetched = useResource(enabled ? 'agent-proposals' : null, async (signal) => {
-    const res = await fetch('/api/proposals', { signal, credentials: 'same-origin' });
+    const res = await fetchWithSession('/api/proposals', { signal, credentials: 'same-origin' });
     if (SILENT_STATUSES.has(res.status)) return [];
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body?.error?.message ?? `Request failed (${res.status})`);
@@ -98,7 +99,7 @@ export function useAgentProposals(enabled: boolean): UseAgentProposalsResult {
 
     try {
       pendingIdsRef.current.add(id);
-      const res = await fetch(`/api/proposals/${id}`, {
+      const res = await fetchWithSession(`/api/proposals/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',

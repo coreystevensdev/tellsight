@@ -57,6 +57,21 @@ describe('Account deletion', () => {
     expect(global.fetch).toHaveBeenCalledWith('/api/account', { method: 'DELETE' });
   });
 
+  it('renews a session whose 15 minutes are up and still deletes the account', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.mocked(global.fetch)
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ data: { deletedOrgIds: [1], leftOrgIds: [] } }));
+    render(<Account />);
+
+    await arm(user);
+    await user.click(screen.getByRole('button', { name: /delete account/i }));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
+    expect(vi.mocked(global.fetch).mock.calls[1]![0]).toBe('/api/auth/refresh');
+  });
+
   // The one refusal the server has, and the only one a person can act on.
   it('names the orgs that need a new owner first', async () => {
     const user = userEvent.setup({ delay: null });

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { BackLink } from '@/components/common/BackLink';
+import { fetchWithSession } from '@/lib/api-client';
 
 const CONFIRM_PHRASE = 'delete my account';
 
@@ -21,7 +22,7 @@ export default function Account() {
     setBlocked(null);
 
     try {
-      const res = await fetch('/api/account', { method: 'DELETE' });
+      const res = await fetchWithSession('/api/account', { method: 'DELETE' });
       const body = await res.json();
 
       if (!res.ok) {

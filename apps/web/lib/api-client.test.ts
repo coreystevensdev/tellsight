@@ -2,11 +2,8 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// This module had no test file. Every one of the eight test files that touches
-// it does vi.mock('@/lib/api-client'), so the silent-refresh recovery was never
-// executed: changing `if (response.status === 401)` to `if (false)` left all 834
-// web tests green. useAiStream carries a second copy of the same recovery and
-// that one is tested, which is probably why this read as covered.
+// Most component tests replace this module with a stand-in, so they can't see it
+// break.
 
 const fetchMock = vi.fn();
 vi.stubGlobal('fetch', fetchMock);
@@ -194,6 +191,34 @@ describe('apiClient 401 recovery', () => {
 
     const refreshes = fetchMock.mock.calls.filter((c) => c[0] === '/api/auth/refresh');
     expect(refreshes).toHaveLength(2);
+  });
+});
+
+describe('fetchWithSession', () => {
+  it('renews the session and sends the same request again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({}, 401))
+      .mockResolvedValueOnce(json({}))
+      .mockResolvedValueOnce(json({ data: 'second answer' }));
+    const { fetchWithSession } = await freshClient();
+
+    const res = await fetchWithSession('/api/account', { method: 'DELETE' });
+
+    expect(await res.json()).toEqual({ data: 'second answer' });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/account', '/api/auth/refresh', '/api/account']);
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/account', { method: 'DELETE' });
+  });
+
+  it('hands back the first answer, still unread, when the session cannot be renewed', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ error: { message: 'signed out' } }, 401))
+      .mockResolvedValueOnce(json({}, 401));
+    const { fetchWithSession } = await freshClient();
+
+    const res = await fetchWithSession('/api/account');
+
+    expect(await res.json()).toEqual({ error: { message: 'signed out' } });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

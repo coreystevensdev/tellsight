@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { ANALYTICS_EVENTS } from 'shared/constants';
 import { trackClientEvent } from '@/lib/analytics';
+import { fetchWithSession } from '@/lib/api-client';
 
 type LinkStatus = 'idle' | 'creating' | 'done' | 'no_summary' | 'error';
 
@@ -28,7 +29,7 @@ export function useCreateShareLink() {
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
     try {
-      const res = await fetch('/api/shares', {
+      const res = await fetchWithSession('/api/shares', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ datasetId }),
