@@ -16,6 +16,9 @@ import { describe, expect, it } from 'vitest';
 // fails trying to connect, so asserting the exact message is what separates
 // "refused up front" from "failed later for an unrelated reason".
 const API_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+// tsc skips a script whose text hasn't changed, so its own mtime can predate a
+// good build. The build copies this file last thing, every time.
+const LAST_BUILD = join(API_ROOT, 'dist/services/curation/config/scoring-weights.json');
 const UNREACHABLE = 'postgresql://app_user:app@127.0.0.1:1/analytics';
 
 // Two budgets, and the order between them is the point. The spawnSync kill has
@@ -43,8 +46,8 @@ function builtScript(name: 'migrate' | 'seed'): string {
   if (!existsSync(built)) {
     throw new Error(`${built} is missing. These cases spawn the built scripts: run pnpm build in apps/api.`);
   }
-  if (statSync(built).mtimeMs < statSync(source).mtimeMs) {
-    throw new Error(`${built} is older than ${source}. Run pnpm build in apps/api.`);
+  if (statSync(LAST_BUILD).mtimeMs < statSync(source).mtimeMs) {
+    throw new Error(`${source} has changed since the last build. Run pnpm build in apps/api.`);
   }
   return built;
 }
