@@ -36,14 +36,14 @@ interface AiSummaryCardProps {
   onStreamComplete?: () => void;
   // Only a Refresh click's stream fires this. A cache hit ends on 'done' too and saves nothing.
   onRefreshComplete?: () => void;
-  onShare?: () => Promise<void>;
+  onShare?: () => Promise<boolean>;
   onShareDownload?: () => void;
-  onShareCopy?: () => Promise<void>;
+  onShareCopy?: () => Promise<boolean>;
   shareState?: ShareStatus;
   onShareCopyLink?: () => Promise<boolean>;
   shareLinkStatus?: LinkStatus;
   uncopiedShareLink?: string | null;
-  onExportPdf?: () => Promise<void>;
+  onExportPdf?: () => Promise<boolean>;
   pdfStatus?: 'idle' | 'generating' | 'done' | 'error';
   cashHistory?: CashBalancePoint[];
   cashForecast?: CashBalancePoint[];
@@ -123,7 +123,7 @@ export function AiSummaryCard({
 
   // bindings come from the raw buffer (tags intact). Streaming path uses
   // useAiStream.rawText; cached path parses cachedContent directly. Both
-  // strip tags for display via stripStatTags so the user never sees a
+  // strip tags for display via stripDisplayTags so the user never sees a
   // raw <stat id="..."/> token regardless of code path.
   const sourceText = hasCached ? (cachedContent ?? '') : rawText;
   const details = useAiSummaryDetails(sourceText, status === 'done' || hasCached);
@@ -135,8 +135,9 @@ export function AiSummaryCard({
     setRefreshing(true);
   };
 
-  // converge two metadata paths, stream (authenticated) or RSC cache (anonymous)
+  // Metadata comes with the stream, or with the stored summary the page was rendered with.
   const metadata = streamMetadata ?? cachedMetadata ?? null;
+  const isSample = metadata?.promptVersion === SAMPLE_PROMPT_VERSION;
 
   useEffect(() => {
     onMetadataReady?.(metadata);
@@ -149,7 +150,6 @@ export function AiSummaryCard({
   useEffect(() => {
     if (refreshing && (status === 'done' || status === 'timeout')) onRefreshComplete?.();
   }, [refreshing, status, onRefreshComplete]);
-  const retryPending = status === 'connecting' && text === '';
 
   const router = useRouter();
   const goToBilling = () => {
@@ -179,7 +179,7 @@ export function AiSummaryCard({
 
   const completionFooter = (
     <PostCompletionFooter
-      isSample={metadata?.promptVersion === SAMPLE_PROMPT_VERSION}
+      isSample={isSample}
       onToggleTransparency={onToggleTransparency}
       transparencyOpen={transparencyOpen}
       onShare={onShare}
@@ -229,7 +229,11 @@ export function AiSummaryCard({
         )}
         <h3 className="mb-4 font-serif text-lg font-medium text-card-foreground">Analysis</h3>
         {wasTruncated ? (
-          <FreePreviewOverlay previewText={stripDisplayTags(preview)} onUpgrade={goToBilling} />
+          <FreePreviewOverlay
+            previewText={stripDisplayTags(preview)}
+            isSample={isSample}
+            onUpgrade={goToBilling}
+          />
         ) : (
           <>
             <SummaryText
@@ -312,7 +316,6 @@ export function AiSummaryCard({
         error={error}
         retryable={retryable}
         maxRetriesReached={maxRetriesReached}
-        retryPending={retryPending}
         onRetry={retry}
         className={className}
       />

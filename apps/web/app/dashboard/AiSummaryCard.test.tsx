@@ -300,15 +300,18 @@ describe('AiSummaryCard', () => {
   });
 
   it.each([
-    ['sample', 'Sample analysis, not financial advice.'],
-    ['v2.4', AI_DISCLAIMER],
-  ])('says who wrote a stored summary marked %s', (promptVersion, line) => {
+    ['sample', 'whole', 'Sample analysis, not financial advice.'],
+    ['sample', 'cut short for the free tier', 'Sample analysis, not financial advice.'],
+    ['v2.4', 'whole', AI_DISCLAIMER],
+    ['v2.4', 'cut short for the free tier', AI_DISCLAIMER],
+  ])('says who wrote a stored summary marked %s and shown %s', (promptVersion, shown, line) => {
     mockUseAiStream.mockReturnValue(defaultHookReturn());
 
     render(
       <AiSummaryCard
         datasetId={null}
-        cachedContent="Payroll jumped in October."
+        cachedContent={'Payroll jumped in October. '.repeat(shown === 'whole' ? 1 : 50)}
+        tier="free"
         cachedMetadata={{
           statTypes: ['anomaly'],
           categoryCount: 1,
@@ -380,9 +383,9 @@ describe('AiSummaryCard', () => {
         datasetId={42}
         cachedContent="Revenue held up this month."
         tier="pro"
-        onShare={async () => {}}
+        onShare={async () => true}
         onShareDownload={() => {}}
-        onShareCopy={async () => {}}
+        onShareCopy={async () => true}
         onShareCopyLink={async () => false}
         uncopiedShareLink={link}
       />,

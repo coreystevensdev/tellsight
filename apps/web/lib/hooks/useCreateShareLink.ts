@@ -5,7 +5,7 @@ import { ANALYTICS_EVENTS } from 'shared/constants';
 import { trackClientEvent } from '@/lib/analytics';
 import { fetchWithSession } from '@/lib/api-client';
 
-type LinkStatus = 'idle' | 'creating' | 'done' | 'no_summary' | 'error';
+type LinkStatus = 'idle' | 'creating' | 'done' | 'no_summary' | 'signed_out' | 'error';
 
 const TIMEOUT_MS = 10_000;
 
@@ -43,6 +43,10 @@ export function useCreateShareLink() {
         if (isSuperseded()) return false;
         if (body?.error?.code === 'SUMMARY_NOT_CACHED') {
           setStatus('no_summary');
+          return false;
+        }
+        if (res.status === 401) {
+          setStatus('signed_out');
           return false;
         }
         throw new Error(body?.error?.message ?? `Request failed (${res.status})`);

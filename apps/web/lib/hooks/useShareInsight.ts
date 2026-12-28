@@ -21,13 +21,12 @@ export function useShareInsight(
   const [status, setStatus] = useState<ShareStatus>('idle');
   const dataUrlRef = useRef<string | null>(null);
 
-  const generatePng = useCallback(async () => {
-    // already generated, skip redundant DOM walk
-    if (dataUrlRef.current) return;
+  const generatePng = useCallback(async (): Promise<boolean> => {
+    dataUrlRef.current = null;
 
     if (!nodeRef.current) {
       setStatus('error');
-      throw new Error('Capture node not available');
+      return false;
     }
 
     setStatus('generating');
@@ -45,9 +44,11 @@ export function useShareInsight(
       dataUrlRef.current = result;
       setStatus('done');
       trackClientEvent(ANALYTICS_EVENTS.INSIGHT_EXPORTED, { format: 'png' });
+      return true;
     } catch {
       clearTimeout(timer);
       setStatus('error');
+      return false;
     }
   }, [nodeRef, timeoutMs]);
 
@@ -62,15 +63,20 @@ export function useShareInsight(
     document.body.removeChild(link);
   }, []);
 
-  const copyToClipboard = useCallback(async () => {
-    if (!dataUrlRef.current) return;
+  const copyToClipboard = useCallback(async (): Promise<boolean> => {
+    if (!dataUrlRef.current) return false;
 
-    // Clipboard API needs a Blob, not a data URL
-    const res = await fetch(dataUrlRef.current);
-    const blob = await res.blob();
-    await navigator.clipboard.write([
-      new ClipboardItem({ 'image/png': blob }),
-    ]);
+    try {
+      // Clipboard API needs a Blob, not a data URL
+      const res = await fetch(dataUrlRef.current);
+      const blob = await res.blob();
+      await navigator.clipboard.write([
+        new ClipboardItem({ 'image/png': blob }),
+      ]);
+      return true;
+    } catch {
+      return false;
+    }
   }, []);
 
   return { status, generatePng, downloadPng, copyToClipboard };
