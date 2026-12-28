@@ -75,7 +75,7 @@ export function useAiStream(datasetId: number | null) {
       }
 
       if (buffer.trim()) {
-        parseSseLines(buffer + '\n', dispatch);
+        parseSseLines(buffer + '\n\n', dispatch);
       }
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;

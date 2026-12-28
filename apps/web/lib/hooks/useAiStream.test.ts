@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { stripAllDisplayTags } from 'shared/constants';
 import { streamReducer, stripStatTags, stripCiteTags, stripDisplayTags, useAiStream, type StreamState } from './useAiStream';
-import { splitParagraphs } from './aiStreamProtocol';
+import { parseSseLines, splitParagraphs, type StreamAction } from './aiStreamProtocol';
 
 const idle: StreamState = {
   status: 'idle',
@@ -364,6 +364,35 @@ describe('splitParagraphs', () => {
   });
 });
 
+describe('parseSseLines', () => {
+  const sse = [
+    'event: text\ndata: {"text":"Rent rose.\\n\\nSales held."}\n\n',
+    'event: done\ndata: {"metadata":null,"summarySaved":true}\n\n',
+  ].join('');
+
+  function read(...chunks: string[]) {
+    const actions: StreamAction[] = [];
+    let buffer = '';
+    for (const chunk of chunks) {
+      buffer = parseSseLines(buffer + chunk, (action) => actions.push(action));
+    }
+    return actions;
+  }
+
+  it('reads the same events wherever the network cuts the stream', () => {
+    const whole = read(sse);
+    expect(whole).toEqual([
+      { type: 'TEXT', delta: 'Rent rose.\n\nSales held.' },
+      { type: 'DONE', metadata: null, summarySaved: true },
+    ]);
+
+    for (let cut = 1; cut < sse.length; cut += 1) {
+      expect(read(sse.slice(0, cut), sse.slice(cut)), `cut at ${cut}`).toEqual(whole);
+    }
+    expect(read(...sse)).toEqual(whole);
+  });
+});
+
 describe('streamReducer tag handling', () => {
   it('TEXT action preserves rawText and exposes stripped text', () => {
     const connecting: StreamState = { ...idle, status: 'connecting' };
@@ -464,6 +493,33 @@ describe('useAiStream fetch behavior', () => {
     ]);
     await waitFor(() => expect(result.current.status).toBe('done'));
     expect(result.current.text).toBe('cached prose');
+  });
+
+  it.each([
+    { arrival: 'in two pieces', chunks: ['event: done\n', 'data: {"summarySaved":true}\n\n'] },
+    { arrival: 'without its closing blank line', chunks: ['event: done\ndata: {"summarySaved":true}'] },
+  ])('finishes when the last event arrives $arrival', async ({ chunks }) => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream({
+      start(controller) {
+        for (const chunk of ['event: text\ndata: {"text":"Rent rose."}\n\n', ...chunks]) {
+          controller.enqueue(encoder.encode(chunk));
+        }
+        controller.close();
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'text/event-stream' }),
+      body,
+    } as Response);
+
+    const { result } = renderHook(() => useAiStream(7));
+
+    await waitFor(() => expect(result.current.status).toBe('done'));
+    expect(result.current.text).toBe('Rent rose.');
+    expect(result.current.summarySaved).toBe(true);
   });
 
   it('surfaces the original 401 error when the refresh attempt itself fails', async () => {
