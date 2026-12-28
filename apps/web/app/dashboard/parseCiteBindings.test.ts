@@ -56,6 +56,19 @@ describe('parseCiteBindings', () => {
     expect(parseCiteBindings(raw)).toContainEqual({ paragraphIndex: 0, numberIndex: 1, statId: 'B' });
   });
 
+  it.each([
+    ['a chart tag sits between a number and its cite tag', '$5,000<stat id="runway"/><cite id="A"/> in, $900<cite id="B"/> out.'],
+    ['a chart tag sits between a cite tag and the number after it', '<cite id="A"/><stat id="runway"/>$5,000 in, $900<cite id="B"/> out.'],
+    ['a cite tag lands inside the number', 'Margin fell 12<cite id="A"/>% to 9%<cite id="B"/>.'],
+    ['a chart tag lands inside the number', 'Margin fell 12<stat id="runway"/>%<cite id="A"/> to 9%<cite id="B"/>.'],
+    ['a pair of cite tags wraps the number', 'Margin fell <cite id="A">12%</cite> to <cite id="B">9%</cite>.'],
+  ])('keeps every number with its own source when %s', (_case, raw) => {
+    expect(parseCiteBindings(raw)).toEqual([
+      { paragraphIndex: 0, numberIndex: 0, statId: 'A' },
+      { paragraphIndex: 0, numberIndex: 1, statId: 'B' },
+    ]);
+  });
+
   it('drops a tag that does not sit right after a number', () => {
     const raw = 'Revenue was $5,000, up nicely <cite id="1:total:Sales:category"/> this quarter.';
     expect(parseCiteBindings(raw)).toEqual([]);

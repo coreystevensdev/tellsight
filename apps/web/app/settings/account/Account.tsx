@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { BackLink } from '@/components/common/BackLink';
 import { fetchWithSession } from '@/lib/api-client';
 
@@ -36,7 +37,9 @@ export default function Account() {
       // on a page that immediately bounces. Reload into the signed-out world.
       window.location.replace('/');
     } catch {
-      setError('Could not reach the server. Your account has not been deleted.');
+      setError(
+        "No clear answer came back, so we can't tell whether your account was deleted. Reload the page to check.",
+      );
     } finally {
       setPending(false);
     }
@@ -62,8 +65,11 @@ export default function Account() {
         {blocked && (
           <div role="alert" className="mt-4 rounded-md border border-border bg-background p-3 text-sm">
             <p className="text-foreground">
-              Hand these over to another owner first, otherwise their members are left with nobody
-              who can manage them:
+              You are the only owner here, and other people are still members.{' '}
+              <Link href="/settings/invites" className="font-medium text-primary underline">
+                Remove the other members
+              </Link>{' '}
+              first, then delete your account. The organization is deleted with it.
             </p>
             <ul className="mt-2 list-disc pl-5 text-muted-foreground">
               {blocked.map((o) => <li key={o.orgId}>{o.orgName}</li>)}

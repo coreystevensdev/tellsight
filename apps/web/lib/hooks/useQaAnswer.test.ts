@@ -229,6 +229,28 @@ describe('useQaAnswer', () => {
     expect(result.current.answer).toBeNull();
   });
 
+  it('shows no error when the dataset switches while the answer is still arriving', async () => {
+    let cutBody!: (reason: Error) => void;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => new Promise((_resolve, reject) => { cutBody = reject; }),
+    } as Response);
+
+    const { result, rerender } = renderHook(({ id }) => useQaAnswer(id), { initialProps: { id: 7 } });
+    let asked!: Promise<void>;
+    await act(async () => { asked = result.current.ask('How is my runway?'); });
+
+    rerender({ id: 8 });
+    await act(async () => {
+      cutBody(new DOMException('aborted', 'AbortError'));
+      await asked;
+    });
+
+    expect(result.current.status).toBe('idle');
+    expect(result.current.error).toBeNull();
+  });
+
   // Confirms abortOwnerRef's gate isn't a one-shot latch -- it must keep
   // aborting on every subsequent switch, not just the first. The exact
   // cross-dataset clobber the gate exists to prevent needs a commit/passive-

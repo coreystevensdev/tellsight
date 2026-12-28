@@ -96,6 +96,22 @@ describe('cite tag tokens', () => {
   });
 });
 
+describe('open tag fragments', () => {
+  it.each([
+    { tag: '<stat id="runway"/>', openFragment: statTagOpenFragment },
+    { tag: '<cite id="1:total:_:overall"/>', openFragment: citeTagOpenFragment },
+  ])('matches $tag cut after any letter', ({ tag, openFragment }) => {
+    for (let cut = 1; cut < tag.length; cut += 1) {
+      expect(openFragment().test(`Rent rose ${tag.slice(0, cut)}`), `cut at ${cut}`).toBe(true);
+    }
+  });
+
+  it.each(['margin < 5%', 'under <5', 'a <staff list', 'a <city'])('leaves other text alone: %s', (text) => {
+    expect(statTagOpenFragment().test(text)).toBe(false);
+    expect(citeTagOpenFragment().test(text)).toBe(false);
+  });
+});
+
 describe('stripAllDisplayTags', () => {
   it('removes both families, which is what every rendered surface needs', () => {
     expect(stripAllDisplayTags('<stat id="rev"/>Revenue<cite id="rev:1"/> rose</cite>')).toBe(

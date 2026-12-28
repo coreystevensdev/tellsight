@@ -401,7 +401,7 @@ describe('POST /datasets/confirm', () => {
     expect(res.status).toBe(400);
 
     const body = (await res.json()) as ErrorBody;
-    expect(body.error.message).toContain('File has changed since preview');
+    expect(body.error.message).toContain('preview expired');
   });
 
   it('rejects tampered preview token', async () => {

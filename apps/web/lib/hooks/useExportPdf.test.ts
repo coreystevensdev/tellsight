@@ -49,7 +49,7 @@ async function exportWith(width: number, height: number) {
   toPng.mockResolvedValue(PNG);
   const { result } = renderHook(() => useExportPdf(nodeRef()));
   await act(async () => {
-    await result.current.exportPdf();
+    expect(await result.current.exportPdf()).toBe(true);
   });
   return result;
 }
@@ -135,7 +135,7 @@ describe('useExportPdf outcomes', () => {
     );
 
     await act(async () => {
-      await result.current.exportPdf();
+      expect(await result.current.exportPdf()).toBe(false);
     });
 
     expect(result.current.status).toBe('error');
@@ -148,7 +148,7 @@ describe('useExportPdf outcomes', () => {
     const { result } = renderHook(() => useExportPdf(nodeRef()));
 
     await act(async () => {
-      await result.current.exportPdf();
+      expect(await result.current.exportPdf()).toBe(false);
     });
 
     expect(result.current.status).toBe('error');

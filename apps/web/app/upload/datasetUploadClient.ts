@@ -1,4 +1,4 @@
-import { attemptRefresh, fetchWithSession } from '@/lib/api-client';
+import { attemptRefresh, fetchWithSession, RENEWAL_FAILED } from '@/lib/api-client';
 
 export interface DatasetPreviewResponse {
   ok: boolean;
@@ -25,7 +25,7 @@ function sendDatasetPreview(
         const data = JSON.parse(xhr.responseText);
         resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
       } catch {
-        reject(new Error('Failed to parse server response'));
+        reject(new Error('Something went wrong on our end. Try the upload again.'));
       }
     });
     xhr.addEventListener('error', () => reject(new Error('Network error during upload')));
@@ -40,13 +40,12 @@ export async function uploadDatasetPreview(
   file: File,
   onProgress: (percent: number) => void,
 ): Promise<DatasetPreviewResponse> {
-  let response = await sendDatasetPreview(file, onProgress);
+  const response = await sendDatasetPreview(file, onProgress);
+  if (response.status !== 401) return response;
 
-  if (response.status === 401 && (await attemptRefresh())) {
-    response = await sendDatasetPreview(file, onProgress);
-  }
-
-  return response;
+  const renewal = await attemptRefresh();
+  if (renewal === 'renewed') return sendDatasetPreview(file, onProgress);
+  return renewal === 'try_later' ? { ok: false, status: 503, data: RENEWAL_FAILED } : response;
 }
 
 export function confirmDatasetUpload(file: File, previewToken: string): Promise<Response> {

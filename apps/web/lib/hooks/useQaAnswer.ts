@@ -51,10 +51,9 @@ export function useQaAnswer(datasetId: number | null) {
       });
 
       const body = await res.json().catch(() => ({}));
-      // A newer ask() call may have superseded this one (aborted this
-      // controller and started its own) between the fetch resolving and the
-      // body finishing parsing -- don't let a stale response clobber it.
-      if (abortRef.current !== controller) return;
+      // A newer ask() or a dataset switch can abort this request while its
+      // body is still arriving, which the catch above turns into an empty one.
+      if (controller.signal.aborted) return;
 
       const errBody = body as { error?: { message?: string; code?: string } };
 
@@ -80,7 +79,7 @@ export function useQaAnswer(datasetId: number | null) {
       setState({ status: 'answered', answer: data, error: null, code: null });
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
-      if (abortRef.current !== controller) return;
+      if (controller.signal.aborted) return;
       setState({ status: 'error', answer: null, error: 'Connection failed', code: null });
     }
   }, [datasetId]);

@@ -1,6 +1,7 @@
 // Standalone seed script, runs after migrations, before the Express app boots.
 // Same exceptions as migrate.ts:
 //   - process.env: config.ts validates ALL env vars. Seed runs before app context exists.
+//     Only the Claude summary needs them all, and without them it uses the sample text.
 //   - console.log: Pino is app-level. Seed output uses console.
 //   - Raw Drizzle calls: query functions import lib/db.ts → config.ts → crash.
 //     Seed script uses its own drizzle instance directly inside a transaction.
@@ -132,7 +133,8 @@ async function seed() {
 
     // Bypasses runFullPipeline because seed uses its own Drizzle instance (standalone
     // postgres connection), not lib/db.ts which pulls in config.ts env validation.
-    // Duplicates the pipeline steps manually so seed can run without full app config.
+    // The live summary still needs that config, because the prompt code logs. Without it
+    // the import below throws and the catch stores the sample text.
     const apiKey = process.env.CLAUDE_API_KEY;
     // Only catches the literal "placeholder". CI's key is a plausible-looking
     // dummy, so it reaches the live call and fails there instead, which is why
