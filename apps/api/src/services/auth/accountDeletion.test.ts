@@ -71,7 +71,7 @@ describe('deleteAccount', () => {
       { orgId: 7, userId: 2, role: 'member', org: { id: 7, name: 'Sunrise Cafe' } },
     ]);
 
-    await expect(deleteAccount(1)).rejects.toThrow(/transfer ownership/i);
+    await expect(deleteAccount(1)).rejects.toThrow(/remove everyone else/i);
     expect(txDelete).not.toHaveBeenCalled();
   });
 
