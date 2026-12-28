@@ -63,8 +63,14 @@ export async function revokeAllForUser(
   userId: number,
   client: typeof db | DbTransaction,
 ) {
-  return client
+  const revokeLive = () => client
     .update(refreshTokens)
     .set({ revokedAt: new Date() })
     .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
+
+  // Twice, because a renewal already under way writes its new token too late for
+  // the first pass to see. That pass still waits on the row the renewal holds, so
+  // by the second the new token is committed.
+  await revokeLive();
+  await revokeLive();
 }

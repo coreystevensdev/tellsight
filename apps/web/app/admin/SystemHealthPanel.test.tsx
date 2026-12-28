@@ -121,6 +121,19 @@ describe('SystemHealthPanel', () => {
     expect(panel).toHaveAttribute('aria-label', 'System health status');
   });
 
+  it('renews a session whose 15 minutes are up instead of reporting a failure', async () => {
+    mockUseSWR.mockReturnValue({ data: undefined, error: undefined, isLoading: true });
+    render(<SystemHealthPanel />);
+    const loadHealth = mockUseSWR.mock.calls[0]![1] as (url: string) => Promise<unknown>;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ data: { uptime: 60 } }));
+
+    await expect(loadHealth('/api/admin/health')).resolves.toEqual({ uptime: 60 });
+    expect(fetchSpy.mock.calls[1]![0]).toBe('/api/auth/refresh');
+  });
+
   it('passes correct SWR options', () => {
     mockUseSWR.mockReturnValue({ data: undefined, error: undefined, isLoading: true });
     render(<SystemHealthPanel />);

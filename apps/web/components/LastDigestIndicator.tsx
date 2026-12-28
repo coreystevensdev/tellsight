@@ -2,6 +2,7 @@
 
 import useSWR from 'swr';
 import { formatDistanceToNow } from 'date-fns';
+import { fetchWithSession } from '@/lib/api-client';
 
 // Low-visibility metadata next to the AI summary card. Render nothing for the
 // anonymous + never-digested cases (silence is the correct UX); the indicator
@@ -18,7 +19,7 @@ interface LastSentResponse {
 }
 
 async function fetchLastSent(key: string): Promise<string | null> {
-  const res = await fetch(key);
+  const res = await fetchWithSession(key);
   if (!res.ok) return null;
   const json = (await res.json()) as LastSentResponse;
   return json.data?.lastSentAt ?? null;

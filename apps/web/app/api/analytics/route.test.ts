@@ -46,6 +46,28 @@ describe('POST /api/analytics', () => {
     });
   });
 
+  it('answers a signed-out visitor without asking the API', async () => {
+    const res = await POST(new NextRequest('http://localhost/api/analytics', {
+      method: 'POST',
+      body: JSON.stringify({ eventName: 'dashboard.viewed' }),
+    }));
+
+    expect(res.status).toBe(204);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('still asks for someone whose access cookie has run out', async () => {
+    fetchMock.mockResolvedValueOnce(upstream({ error: { code: 'X', message: 'y' } }, 401));
+
+    const res = await POST(new NextRequest('http://localhost/api/analytics', {
+      method: 'POST',
+      headers: { cookie: 'refresh_token=abc' },
+      body: JSON.stringify({ eventName: 'dashboard.viewed' }),
+    }));
+
+    expect(res.status).toBe(401);
+  });
+
   it('reports success only when the upstream succeeded', async () => {
     fetchMock.mockResolvedValueOnce(upstream({ data: null }));
 

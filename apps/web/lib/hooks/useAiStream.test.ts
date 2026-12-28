@@ -2,11 +2,6 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { stripAllDisplayTags } from 'shared/constants';
 import { streamReducer, stripStatTags, stripCiteTags, stripDisplayTags, useAiStream, type StreamState } from './useAiStream';
-import { attemptRefresh } from '@/lib/api-client';
-
-vi.mock('@/lib/api-client', () => ({
-  attemptRefresh: vi.fn(),
-}));
 
 const idle: StreamState = {
   status: 'idle',
@@ -424,13 +419,13 @@ describe('useAiStream fetch behavior', () => {
   });
 
   it('silently refreshes and retries once on a 401, instead of surfacing it', async () => {
-    vi.mocked(attemptRefresh).mockResolvedValueOnce(true);
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce({
         ok: false,
         status: 401,
         json: () => Promise.resolve({ error: { code: 'AUTHENTICATION_REQUIRED', message: 'Missing access token' } }),
       } as Response)
+      .mockResolvedValueOnce({ ok: true, status: 200 } as Response)
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -443,26 +438,30 @@ describe('useAiStream fetch behavior', () => {
       await result.current.start();
     });
 
-    expect(attemptRefresh).toHaveBeenCalledTimes(1);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual([
+      '/api/ai-summaries/7',
+      '/api/auth/refresh',
+      '/api/ai-summaries/7',
+    ]);
     await waitFor(() => expect(result.current.status).toBe('done'));
     expect(result.current.text).toBe('cached prose');
   });
 
   it('surfaces the original 401 error when the refresh attempt itself fails', async () => {
-    vi.mocked(attemptRefresh).mockResolvedValueOnce(false);
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-      json: () => Promise.resolve({ error: { code: 'AUTHENTICATION_REQUIRED', message: 'Missing access token' } }),
-    } as Response);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ error: { code: 'AUTHENTICATION_REQUIRED', message: 'Missing access token' } }),
+      } as Response)
+      .mockResolvedValueOnce({ ok: false, status: 401 } as Response);
 
     const { result } = renderHook(() => useAiStream(7));
     await act(async () => {
       await result.current.start();
     });
 
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(result.current.status).toBe('error');
     expect(result.current.error).toBe('Missing access token');
   });
