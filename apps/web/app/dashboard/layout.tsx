@@ -35,8 +35,10 @@ export default async function DashboardLayout({
                 with negative margins, which inflates scrollWidth without anything
                 actually rendering outside the viewport.
                 overscroll-contain: stops scroll from chaining to the body and tightens
-                the trackpad rubber-band bounce at the top/bottom edges. */}
-            <main id="main-content" className="flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+                the trackpad rubber-band bounce at the top/bottom edges.
+                relative: keeps absolutely positioned descendants, sr-only text
+                included, inside this scroller instead of stretching the page. */}
+            <main id="main-content" className="relative flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
               {children}
             </main>
           </div>

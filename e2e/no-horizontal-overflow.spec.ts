@@ -98,15 +98,18 @@ test.describe(`nothing reaches past ${MOBILE.width}px`, () => {
   });
 });
 
-// Fitting the viewport is not the same as being readable, and the fix for the
-// overflow above produced the proof. Giving the text column min-w-0 let it
-// shrink past its content instead of making the row wrap, so on a phone the
-// buttons kept their width, the text column collapsed toward zero, and
-// break-words put "Connected to 9341457586501237" on the screen one character
-// per line with the buttons painted over the connector name.
-//
-// Every assertion in the block above passed on that layout, because nothing
-// reached past 375px. It was unreadable and it fit.
+// Only <main> should scroll. The hidden "Loading chart..." labels are positioned
+// absolutely, and until <main> was their containing block they hung off <body>
+// instead, so a drag on the header slid the whole app away to a blank page.
+test('the phone dashboard never scrolls past its own screen', async ({ page }) => {
+  await page.setViewportSize(MOBILE);
+  await page.goto('/dashboard');
+  await expect(page.getByRole('status', { name: 'Loading chart' }).last()).toBeAttached({ timeout: 15_000 });
+
+  const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+  expect(pageHeight).toBeLessThanOrEqual(MOBILE.height + SLACK);
+});
+
 // Fitting the viewport is not the same as being readable, and the fix for the
 // overflow above produced the proof. Giving the text column min-w-0 let it
 // shrink past its content instead of making the row wrap, so on a phone the
